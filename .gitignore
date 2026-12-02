@@ -1,0 +1,7 @@
+# Whitelist: ignore everything, then track only the model-selection scripts.
+*
+
+!.gitignore
+!README.md
+!modsel_single_psr.py
+!modsel_postprocess.py
