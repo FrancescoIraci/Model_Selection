@@ -1,7 +1,11 @@
-# Whitelist: ignore everything, then track only the model-selection scripts.
+# Whitelist: ignore everything, then track only the analysis code.
 *
+!*/
 
 !.gitignore
 !README.md
-!modsel_single_psr.py
-!modsel_postprocess.py
+!utils/*.py
+!spna/*.py
+!modsel/*.py
+!simulations/*.py
+!noise_models/*.json
