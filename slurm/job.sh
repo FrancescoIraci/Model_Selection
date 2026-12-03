@@ -35,6 +35,13 @@ fi
 
 cd "${SLURM_SUBMIT_DIR:-.}"
 
+echo "========================================="
+echo "job      : ${SLURM_JOB_ID:-local}  on $(hostname)"
+echo "start    : $(date)"
+echo "workdir  : $(pwd)"
+echo "container: ${SIF}"
+echo "command  : $*"
+
 # Do not grab the whole GPU memory at start-up.
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 # Optional CUDA plugin for CPU-only containers (PYTHONPATH inside the container).
@@ -44,20 +51,15 @@ fi
 
 run() { apptainer exec --nv --bind "${BIND}" "${SIF}" "${PYTHON}" "$@"; }
 
-# Pick the JAX backend: ask jax (with no platform forced) what it can use here.
-BACKEND=$(env -u JAX_PLATFORMS bash -c "$(declare -f run); run -c 'import jax; print(jax.default_backend())'" 2>/dev/null | tail -1)
+# Pick the JAX backend: ask jax, with no platform forced, what it can use here.
+unset JAX_PLATFORMS
+BACKEND=$(run -c 'import jax; print(jax.default_backend())' | tail -1) || BACKEND=unknown
 if [ "${BACKEND}" = "gpu" ]; then
     export JAX_PLATFORMS=cuda
 else
     export JAX_PLATFORMS=cpu
 fi
-
-echo "========================================="
-echo "job      : ${SLURM_JOB_ID:-local}  on $(hostname)"
-echo "start    : $(date)"
-echo "container: ${SIF}"
-echo "backend  : ${JAX_PLATFORMS}  (jax default backend: ${BACKEND:-unknown})"
-echo "command  : $*"
+echo "backend  : ${JAX_PLATFORMS}  (jax default backend: ${BACKEND})"
 echo "========================================="
 
 run "$@"
