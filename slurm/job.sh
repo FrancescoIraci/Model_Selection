@@ -8,10 +8,13 @@
 # Resources below are defaults: override them on the command line (e.g. --mem 64G -t 2-00:00:00).
 #
 # Optional environment variables (export them before sbatch):
-#   SIF          container image             (default: epta_dr3.sif below)
+#   SIF          container image             (default: GPU-capable EPTA DR3 image below)
 #   BIND         folders visible in container (default: /sps/lisaf/firaci)
-#   JAX_CUDA_DIR folder with jax-cuda12-plugin installed with pip --target, for
+#   JAX_CUDA_DIR folder with jax-cuda12-plugin installed with pip --target, only for
 #                containers whose jaxlib is CPU-only (see README)
+#
+# The container runs with --cleanenv: the node environment (e.g. a host CUDA in
+# LD_LIBRARY_PATH) does not leak in; the variables we need are passed explicitly.
 #
 #SBATCH --job-name=modsel
 #SBATCH --ntasks=1
@@ -24,7 +27,7 @@
 
 set -eo pipefail
 
-SIF=${SIF:-/sps/lisaf/firaci/Model_Selection/epta-dr3-singularity/src/epta_dr3.sif}
+SIF=${SIF:-/sps/lisaf/firaci/Model_Selection/epta-dr3-singularity/src/discovery_dr3_upstream_gpu.sif}
 BIND=${BIND:-/sps/lisaf/firaci}
 PYTHON=/opt/venv/bin/python
 
@@ -42,23 +45,27 @@ echo "workdir  : $(pwd)"
 echo "container: ${SIF}"
 echo "command  : $*"
 
+# Variables passed into the container (APPTAINERENV_<NAME> becomes <NAME> inside).
 # Do not grab the whole GPU memory at start-up.
-export XLA_PYTHON_CLIENT_PREALLOCATE=false
-# Optional CUDA plugin for CPU-only containers (PYTHONPATH inside the container).
+export APPTAINERENV_XLA_PYTHON_CLIENT_PREALLOCATE=false
+# Optional CUDA plugin for CPU-only containers.
 if [ -n "${JAX_CUDA_DIR:-}" ]; then
     export APPTAINERENV_PYTHONPATH=${JAX_CUDA_DIR}
 fi
 
-run() { apptainer exec --nv --bind "${BIND}" "${SIF}" "${PYTHON}" "$@"; }
+run() { apptainer exec --cleanenv --nv --bind "${BIND}" "${SIF}" "${PYTHON}" "$@"; }
 
 # Pick the JAX backend: ask jax, with no platform forced, what it can use here.
-unset JAX_PLATFORMS
+# On a node without GPU the CUDA plugin of a GPU image logs an initialisation
+# error before falling back to the CPU: harmless.
+unset APPTAINERENV_JAX_PLATFORMS
 BACKEND=$(run -c 'import jax; print(jax.default_backend())' | tail -1) || BACKEND=unknown
 if [ "${BACKEND}" = "gpu" ]; then
-    export JAX_PLATFORMS=cuda
+    JAX_PLATFORMS=cuda
 else
-    export JAX_PLATFORMS=cpu
+    JAX_PLATFORMS=cpu
 fi
+export APPTAINERENV_JAX_PLATFORMS=${JAX_PLATFORMS}
 echo "backend  : ${JAX_PLATFORMS}  (jax default backend: ${BACKEND})"
 echo "========================================="
 
