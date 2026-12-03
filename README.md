@@ -39,7 +39,8 @@ Model selection: pseudo-prior from a spna run of the largest model, run, post-pr
 ```
 python modsel/make_pseudoprior.py SPNA_OUTDIR PSEUDO.npz [--burn 0.25]
 python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR \
-    --models noise_models/wn_rn.json noise_models/wn_rn_dm.json
+    --models noise_models/wn_rn.json noise_models/wn_rn_dm.json \
+    [--nwalker 64] [--ntemps 5] [--temp_max 10] [--niters 200] [--nepoch 20]
 python modsel/modsel_postprocess.py OUTDIR [--burn 0.25]
 ```
 

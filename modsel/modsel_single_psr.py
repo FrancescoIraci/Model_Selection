@@ -2,16 +2,17 @@
 Product-space (Carlin & Chib) model selection for single-pulsar noise models,
 sampled with jexplore. Adapted from the CRN vs CRN+CGW model-selection script.
 
-All models share white noise (sampled or fixed) and the marginalised timing model.
-Each model is defined by the list of extra noise components it contains, e.g.
-    MODELS = [['rn'], ['rn', 'dm']]           # M0: RN, M1: RN + DM
+Each model is a JSON noise-model file in the model_builder format (see noise_models/),
+the same files used for parameter estimation with spna/spna_sampling.py. Likelihoods
+and priors are built by utils/model_builder.py, so names and priors match the
+parameter-estimation runs by construction.
 
 Structure:
-    1. likelihood of each model                (build_likelihood)
-    2. full parameter vector and on/off indices (all_params, on_idx, off_idx)
-    3. uniform priors and unit-cube transform  (priordict, unit_to_phys)
-    4. unit-cube log-likelihoods for jexplore  (make_loglik)
-    5. pseudo-priors from the pre-run .npz      (ProbitGaussPseudo)
+    1. likelihood and priors of each model      (model_builder)
+    2. full parameter vector and on/off indices  (all_params, on_idx, off_idx)
+    3. unit-cube transform, one prior per parameter shared by all models
+    4. unit-cube log-likelihoods for jexplore   (make_loglik)
+    5. pseudo-priors from the pre-run .npz       (ProbitGaussPseudo)
     6. sampler set-up and run
 
 Expected pseudo-prior file (.npz, one per pulsar), from a parameter-estimation run
@@ -22,13 +23,15 @@ of the largest model:
     eps_mix : weight of the uniform plateau
 
 Usage:
-    python modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR [--fix-wn]
+    python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR \\
+        --models noise_models/wn_rn.json noise_models/wn_rn_dm.json \\
+        [--nwalker 64] [--ntemps 5] [--temp_max 10] [--niters 200] [--nepoch 20]
 """
 
 import argparse
 import json
 import os
-import re
+import sys
 
 import numpy as np
 
@@ -37,8 +40,10 @@ import jax.numpy as jnp
 from jax.scipy.special import ndtr, ndtri
 from jax.scipy.stats import multivariate_normal, norm
 
-import discovery as ds
-from discovery.pulsar import Pulsar
+# Shared helpers (model_builder) live in <repo>/utils
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'utils'))
+import model_builder as mb
+from model_builder import ds   # discovery_new if on PYTHONPATH, stock discovery otherwise
 
 from jexplore.backends import DefaultBackend
 from jexplore.sampler import JaxSampler, Steps
@@ -51,77 +56,24 @@ jax.config.update('jax_enable_x64', True)
 
 
 # ============================================================================
-# Configuration
+# 1. Likelihood and priors of each model
 # ============================================================================
 
-MODELS = [['rn'], ['rn', 'dm']]        # M0, M1, ...
+def build_model(psr, json_path):
+    """Likelihood, sampled parameters, priors and fixed constants of one model."""
+    cfg = mb.load_noise_model(json_path)
+    L = mb.build_singlepulsar_likelihood(psr, cfg)
+    params = list(L.logL.params)
+    priors = mb.generate_priors(params, cfg.get('priors'))
 
-N_RN = 30                              # Fourier components, achromatic red noise
-N_DM = 100                             # Fourier components, DM noise
-TNEQUAD = True                         # EQUAD convention (False -> t2equad)
-FREF_DM = 1400.0                       # reference frequency of the DM basis [MHz]
+    vector = [n for n in params if mb._vector_size(n)]
+    if vector:
+        raise NotImplementedError(f'{json_path}: vector parameters not supported here: {vector}')
 
-# Uniform priors on physical parameters, matched by regex on the full name.
-PRIORDICT = {
-    r'.*_efac':              (0.01, 10.0),
-    r'.*_log10_tnequad':     (-9.0, -5.0),
-    r'.*_log10_t2equad':     (-9.0, -5.0),
-    r'.*_rednoise_log10_A':  (-20.0, -11.0),
-    r'.*_rednoise_gamma':    (0.0, 7.0),
-    r'.*_dmgp_log10_A':      (-20.0, -11.0),
-    r'.*_dmgp_gamma':        (0.0, 7.0),
-}
-
-NWALKER = 200                          # walkers per temperature
-TEMPS = jnp.geomspace(1, 30, 10)       # temperature ladder (T=1 is the one analysed)
-NITERS = 200                           # iterations per epoch
-NEPOCH = 30                            # number of epochs (one output file each)
-SEED = 13
-
-
-# ============================================================================
-# 1. Likelihood of each model
-# ============================================================================
-
-def build_likelihood(psr, components, sample_wn=True, T=None):
-    """White noise and timing model always included; extra noise from `components`."""
-    noisedict = {} if sample_wn else psr.noisedict
-    T = ds.getspan([psr]) if T is None else T
-
-    model = [
-        psr.residuals,
-        ds.makenoise_measurement(psr, noisedict, tnequad=TNEQUAD),   # EFAC + EQUAD per backend
-        ds.makegp_timing(psr, svd=True),                             # marginalised timing model
-    ]
-    if 'rn' in components:
-        model.append(ds.makegp_fourier(psr, ds.powerlaw, N_RN, T=T, name='rednoise'))
-    if 'dm' in components:
-        # DM basis: 'fourierbasis_dm' in recent discovery, 'dmfourierbasis' in <= 0.5.x
-        dm_basis_fn = getattr(ds, 'fourierbasis_dm', None) or ds.dmfourierbasis
-        dm_basis = lambda p, c, T=None: dm_basis_fn(p, c, T=T, fref=FREF_DM)
-        model.append(ds.makegp_fourier(psr, ds.powerlaw, N_DM, T=T,
-                                       fourierbasis=dm_basis, name='dmgp'))
-
-    unknown = set(components) - {'rn', 'dm'}
-    if unknown:
-        raise ValueError(f'unknown noise components: {unknown}')
-    return ds.PulsarLikelihood(model)
-
-
-# ============================================================================
-# 3. Priors and unit-cube transform
-# ============================================================================
-
-def get_bounds(names, priordict):
-    """Lower/upper bounds of the uniform prior of each parameter, in the order of `names`."""
-    lo, hi = [], []
-    for n in names:
-        hits = [b for pat, b in priordict.items() if re.fullmatch(pat, n)]
-        if len(hits) != 1:
-            raise ValueError(f'{n}: {len(hits)} matching prior patterns, need exactly 1')
-        lo.append(hits[0][0])
-        hi.append(hits[0][1])
-    return jnp.array(lo), jnp.array(hi)
+    sampled = [n for n in params if priors[n]['dist'] != 'constant']
+    constants = {n: jnp.float64(priors[n]['value'])
+                 for n in params if priors[n]['dist'] == 'constant'}
+    return dict(cfg=cfg, L=L, sampled=sampled, priors=priors, constants=constants)
 
 
 # ============================================================================
@@ -162,48 +114,74 @@ def main():
     parser.add_argument('feather', help='pulsar feather file')
     parser.add_argument('pseudo', help='pseudo-prior .npz from the parameter-estimation pre-run')
     parser.add_argument('outdir', help='output directory')
-    parser.add_argument('--fix-wn', action='store_true',
-                        help='fix white noise to the values in the feather noisedict')
+    parser.add_argument('--models', nargs='+', required=True,
+                        help='noise-model JSON files, in order M0 M1 ...')
+    parser.add_argument('--nwalker', type=int, default=64,
+                        help='walkers per temperature (default 64; at least 2x the number of '
+                             'parameters, better 4-8x)')
+    parser.add_argument('--ntemps', type=int, default=5, help='number of temperatures (default 5)')
+    parser.add_argument('--temp_max', type=float, default=10.0,
+                        help='highest temperature, geometric ladder from 1 (default 10)')
+    parser.add_argument('--niters', type=int, default=200, help='iterations per epoch (default 200)')
+    parser.add_argument('--nepoch', type=int, default=20,
+                        help='number of epochs, one output file each (default 20)')
+    parser.add_argument('--seed', type=int, default=13, help='sampler seed (default 13)')
     args = parser.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 
-    psr = Pulsar.read_feather(args.feather)
+    existing = [f for f in os.listdir(args.outdir) if f.startswith('epochs_')]
+    if existing:
+        raise FileExistsError(f'{args.outdir} already contains {len(existing)} epoch files '
+                              f'from a previous run: use a new output directory')
+
+    psr = ds.pulsar.Pulsar.read_feather(args.feather)
     print('pulsar:', psr.name)
 
     # ------------------------------------------------------------------------
-    # 1. Likelihoods
+    # 1. Models
     # ------------------------------------------------------------------------
-    likes = [build_likelihood(psr, comp, sample_wn=not args.fix_wn) for comp in MODELS]
+    models = [build_model(psr, path) for path in args.models]
 
     # ------------------------------------------------------------------------
     # 2. Full parameter vector and on/off indices
     # ------------------------------------------------------------------------
-    # Union of all parameter names, in order of first appearance across models.
+    # Union of all sampled parameter names, in order of first appearance across models.
     all_params = []
-    for L in likes:
-        for name in L.logL.params:
+    for m in models:
+        for name in m['sampled']:
             if name not in all_params:
                 all_params.append(name)
     dim = len(all_params)
 
+    # A parameter shared by several models must have the same prior (or the same
+    # fixed value) in all of them, otherwise pi(theta) does not cancel in the weights.
+    prior_of = {}
+    for path, m in zip(args.models, models):
+        for name, spec in m['priors'].items():
+            if name in prior_of and prior_of[name][0] != spec:
+                raise ValueError(f'{name}: prior {spec} in {path} differs from '
+                                 f'{prior_of[name][0]} in {prior_of[name][1]}')
+            prior_of.setdefault(name, (spec, path))
+
     # on_idx[k]: positions in the full vector of the parameters active in model k,
-    # listed in the same order as the model's own parameter list.
-    model_params = [list(L.logL.params) for L in likes]
-    on_idx = [jnp.array([all_params.index(n) for n in pars]) for pars in model_params]
+    # listed in the same order as the model's own sampled-parameter list.
+    on_idx = [jnp.array([all_params.index(n) for n in m['sampled']]) for m in models]
 
     # off_idx[k]: positions of the parameters switched off in model k (drawn from the
     # pseudo-prior). Increasing index order, as jexplore builds them internally.
-    off_idx = [jnp.array([i for i in range(dim) if i not in set(m.tolist())], dtype=int)
-               for m in on_idx]
+    off_idx = [jnp.array([i for i in range(dim) if i not in set(on.tolist())], dtype=int)
+               for on in on_idx]
 
-    for k, (pars, on, off) in enumerate(zip(model_params, on_idx, off_idx)):
-        assert [all_params[i] for i in on] == pars
-        print(f'M{k} {MODELS[k]}: {len(on)} on | off: {[all_params[i] for i in off]}')
+    for k, (path, m, on, off) in enumerate(zip(args.models, models, on_idx, off_idx)):
+        assert [all_params[i] for i in on] == m['sampled']
+        print(f'M{k} {os.path.basename(path)}: {len(on)} on | '
+              f'off: {[all_params[i] for i in off]} | fixed: {list(m["constants"])}')
 
     # ------------------------------------------------------------------------
-    # 3. Priors (one table for the full vector, shared by all models)
+    # 3. Uniform priors of the full vector (shared by all models)
     # ------------------------------------------------------------------------
-    lo_all, hi_all = get_bounds(all_params, PRIORDICT)
+    lo_all = jnp.array([prior_of[n][0]['min'] for n in all_params])
+    hi_all = jnp.array([prior_of[n][0]['max'] for n in all_params])
 
     def unit_to_phys(u, idx):
         """Map unit-cube values of the parameters at positions `idx` to physical values."""
@@ -212,18 +190,21 @@ def main():
     # ------------------------------------------------------------------------
     # 4. Unit-cube log-likelihoods
     # ------------------------------------------------------------------------
-    def make_loglik(L, names, idx):
+    def make_loglik(L, names, idx, constants):
         """Build the unit-cube log-likelihood of one model (factory avoids late binding)."""
         logL = jax.jit(L.logL)
 
         @jax.jit
         def loglik(u):
             x = unit_to_phys(u, idx)                          # unit cube -> physical values
-            v = logL(dict(zip(names, x)))                     # discovery wants {name: value}
+            params = dict(zip(names, x))                      # discovery wants {name: value}
+            params.update(constants)                          # parameters fixed in the JSON
+            v = logL(params)
             return jnp.where(jnp.isfinite(v), v, -1e30)       # guard against NaN/inf
         return loglik
 
-    logliks = [make_loglik(L, pars, on) for L, pars, on in zip(likes, model_params, on_idx)]
+    logliks = [make_loglik(m['L'], m['sampled'], on, m['constants'])
+               for m, on in zip(models, on_idx)]
 
     # True priors in the unit cube: uniform on [0,1]^n, i.e. log prior = 0.
     logpriors = [Uniform(dim=len(on), minval=0.0, maxval=1.0).leval for on in on_idx]
@@ -251,13 +232,17 @@ def main():
     # ------------------------------------------------------------------------
     # 6. Sampler
     # ------------------------------------------------------------------------
-    ntemps = len(TEMPS)
-    nchain = NWALKER * ntemps
+    temps = jnp.geomspace(1, args.temp_max, args.ntemps)   # T=1 is the one analysed
+    nchain = args.nwalker * args.ntemps
+    if args.nwalker < 2 * dim:
+        raise ValueError(f'--nwalker {args.nwalker} is below 2 x {dim} parameters')
+    print(f'sampler: {args.nwalker} walkers x {args.ntemps} temperatures (max {args.temp_max}), '
+          f'{args.nepoch} epochs x {args.niters} iterations')
 
     sampling = SamplingMS(
         space    = Box(dim=dim, size=1.0),   # full vector lives in [0,1]^dim
-        nwalker  = NWALKER,
-        temps    = TEMPS,
+        nwalker  = args.nwalker,
+        temps    = temps,
         masks    = on_idx,                    # active parameters of each model
         loglik   = logliks,
         logprior = logpriors,
@@ -275,7 +260,7 @@ def main():
 
     # Starting points: full pre-run Gaussian if it covers every parameter,
     # otherwise uniform in the cube (= draws from the true priors).
-    key = jax.random.key(SEED)
+    key = jax.random.key(args.seed)
     key, k_p, k_k = jax.random.split(key, 3)
     if all(n in pp_pos for n in all_params):
         sel_all = np.array([pp_pos[n] for n in all_params])
@@ -289,26 +274,30 @@ def main():
     p0 = jnp.clip(p0, 1e-6, 1 - 1e-6)                    # stay strictly inside the cube
 
     # Random starting model for each walker.
-    k0 = jax.random.randint(k_k, (nchain, 1), 0, len(MODELS))
+    k0 = jax.random.randint(k_k, (nchain, 1), 0, len(models))
 
     # Save what the post-processing needs, before the (long) run starts.
     run_info = {
         'pulsar': psr.name,
-        'models': MODELS,
+        'models': [os.path.basename(p) for p in args.models],
+        'model_configs': [m['cfg'] for m in models],
         'all_params': all_params,
         'on_idx': [np.asarray(m).tolist() for m in on_idx],
         'off_idx': [np.asarray(m).tolist() for m in off_idx],
         'prior_lo': np.asarray(lo_all).tolist(),
         'prior_hi': np.asarray(hi_all).tolist(),
-        'fix_wn': args.fix_wn,
-        'nwalker': NWALKER,
-        'temps': np.asarray(TEMPS).tolist(),
+        'pseudo_file': os.path.abspath(args.pseudo),
+        'nwalker': args.nwalker,
+        'temps': np.asarray(temps).tolist(),
+        'niters': args.niters,
+        'nepoch': args.nepoch,
+        'seed': args.seed,
     }
     with open(os.path.join(args.outdir, 'run_info.json'), 'w') as f:
         json.dump(run_info, f, indent=2)
 
     sampler = JaxSampler(sampling, steps, backend)
-    sampler.run(EpochMS({'p': p0, 'k': k0}), niters=NITERS, nepoch=NEPOCH, seed=SEED)
+    sampler.run(EpochMS({'p': p0, 'k': k0}), niters=args.niters, nepoch=args.nepoch, seed=args.seed)
 
 
 if __name__ == '__main__':
