@@ -96,7 +96,9 @@ def build_likelihood(psr, components, sample_wn=True, T=None):
     if 'rn' in components:
         model.append(ds.makegp_fourier(psr, ds.powerlaw, N_RN, T=T, name='rednoise'))
     if 'dm' in components:
-        dm_basis = lambda p, c, T=None: ds.fourierbasis_dm(p, c, T=T, fref=FREF_DM)
+        # DM basis: 'fourierbasis_dm' in recent discovery, 'dmfourierbasis' in <= 0.5.x
+        dm_basis_fn = getattr(ds, 'fourierbasis_dm', None) or ds.dmfourierbasis
+        dm_basis = lambda p, c, T=None: dm_basis_fn(p, c, T=T, fref=FREF_DM)
         model.append(ds.makegp_fourier(psr, ds.powerlaw, N_DM, T=T,
                                        fourierbasis=dm_basis, name='dmgp'))
 

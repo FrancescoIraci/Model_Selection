@@ -1,0 +1,16 @@
+{
+    "description": "EPTA baseline: per-backend EFAC+EQUAD + red noise (30) + DM GP (100)",
+    "white_noise": {
+        "sample": true,
+        "tnequad": true,
+        "ecorr": false,
+        "noisedict": null
+    },
+    "timing_model": {"svd": true},
+    "gps": {
+        "rednoise": {"basis": "achromatic", "psd": "powerlaw", "components": 30},
+        "dmgp":     {"basis": "dm",         "psd": "powerlaw", "components": 100}
+    },
+    "deterministic": {"solar_wind": false},
+    "priors": {}
+}

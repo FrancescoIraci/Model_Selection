@@ -1,0 +1,15 @@
+{
+    "description": "Per-backend EFAC+EQUAD + red noise (30)",
+    "white_noise": {
+        "sample": true,
+        "tnequad": true,
+        "ecorr": false,
+        "noisedict": null
+    },
+    "timing_model": {"svd": true},
+    "gps": {
+        "rednoise": {"basis": "achromatic", "psd": "powerlaw", "components": 30}
+    },
+    "deterministic": {"solar_wind": false},
+    "priors": {}
+}

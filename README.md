@@ -13,14 +13,19 @@ utils/        shared helpers
 spna/         parameter estimation
               spna_sampling.py
 modsel/       model selection
+              make_pseudoprior.py  : pseudo-prior .npz from a spna run
               modsel_single_psr.py : model-selection run
               modsel_postprocess.py: model probabilities, Bayes factors, per-model posteriors
 simulations/  test data
               make_fake_psr.py : fakepta pulsar (WN + RN, with and without DM) as discovery feathers
+noise_models/ JSON noise-model definitions, shared by spna and modsel
 ```
 
 Scripts in `spna/` and `modsel/` find `utils/` by relative path: no `PYTHONPATH` needed.
 Works with stock discovery (tested with 0.5.1) and with the patched `discovery_new`.
+Likelihoods and priors always come from `utils/model_builder.py` and the JSON noise models,
+so parameter estimation and model selection use the same parameter names and priors.
+A parameter shared by several models must have the same prior in all their JSON files.
 
 ## Usage
 
@@ -29,9 +34,11 @@ Parameter estimation:
 python spna/spna_sampling.py --feathers_path DIR --pulsar PSR.feather --noise_model MODEL.json --outdir OUTDIR
 ```
 
-Model selection and post-processing:
+Model selection: pseudo-prior from a spna run of the largest model, run, post-processing:
 ```
-python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR [--fix-wn]
+python modsel/make_pseudoprior.py SPNA_OUTDIR PSEUDO.npz [--burn 0.25]
+python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR \
+    --models noise_models/wn_rn.json noise_models/wn_rn_dm.json
 python modsel/modsel_postprocess.py OUTDIR [--burn 0.25]
 ```
 
