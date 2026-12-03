@@ -19,6 +19,7 @@ modsel/       model selection
 simulations/  test data
               make_fake_psr.py : fakepta pulsar (WN + RN, with and without DM) as discovery feathers
 noise_models/ JSON noise-model definitions, shared by spna and modsel
+slurm/        job.sh: run any script of the repository inside the container as a SLURM job
 ```
 
 Scripts in `spna/` and `modsel/` find `utils/` by relative path: no `PYTHONPATH` needed.
@@ -46,6 +47,19 @@ Simulated test pulsar (needs fakepta):
 ```
 python simulations/make_fake_psr.py OUTDIR [--dm-log10-A -13.9] [--seed 1]
 ```
+
+## Running on the cluster
+
+`slurm/job.sh` runs one script inside the container. Submit from the repository root;
+GPU or CPU is chosen at submission, and JAX uses the GPU only if the container can drive it:
+```
+sbatch -p gpu_v100 --gpus 1 slurm/job.sh spna/spna_sampling.py --feathers_path ...   # GPU
+sbatch slurm/job.sh spna/spna_sampling.py --feathers_path ...                        # CPU
+```
+Resources in the script header are defaults (`--mem`, `-t`, `-c` override them).
+Optional variables: `SIF` (container), `BIND` (folders visible in the container),
+`JAX_CUDA_DIR` (folder with `jax-cuda12-plugin[with-cuda]` and `jax-cuda12-pjrt`, matching the
+container's jaxlib, installed with `pip install --target`, for containers with CPU-only jaxlib).
 
 ## Pseudo-prior file
 

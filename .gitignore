@@ -9,3 +9,4 @@
 !modsel/*.py
 !simulations/*.py
 !noise_models/*.json
+!slurm/*.sh
