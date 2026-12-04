@@ -1,11 +1,7 @@
 """
-Convergence plots shared by spna/ and modsel/: reading jexplore output and ensemble
+Convergence plots shared by scripts/spna and scripts/modsel: ensemble
 trace plots (median and 16-84% band over walkers at each sample).
 """
-
-import glob
-import os
-import re
 
 import numpy as np
 import matplotlib
@@ -17,29 +13,6 @@ BURN = '#b5b5b5'           # trace colour during burn-in
 TRUTH = '#191919'          # injected values
 INK = '#191919'
 MODEL_COLOURS = ['#f47230', '#257de0', '#2a9d8f', '#9b5de5', '#c0392b']
-
-
-def load_jexplore_run(outdir):
-    """Concatenate all epochs of a jexplore run.
-
-    Returns (samples, temps, nfiles): samples is a dict with 'p' of shape
-    (nchain, dim, nsamples) and, for model selection, 'k' of shape (nchain, nsamples).
-    """
-    from jexplore.backends import DefaultBackend
-
-    files = sorted(glob.glob(os.path.join(outdir, 'epochs_*.h5')),
-                   key=lambda f: int(re.search(r'epochs_(\d+)\.h5', f).group(1)))
-    if not files:
-        raise FileNotFoundError(f'no epochs_*.h5 files in {outdir}')
-    parts = {}
-    for f in files:
-        ep = DefaultBackend.read_epoch(f, iepoch=-1)        # one epoch per file
-        for key, val in ep['samples'].items():
-            parts.setdefault(key, []).append(np.asarray(val))
-    samples = {key: np.concatenate(val, axis=-1) for key, val in parts.items()}
-    if 'k' in samples:
-        samples['k'] = samples['k'][:, 0, :]
-    return samples, np.asarray(ep['sampling']['temps']), len(files)
 
 
 def short(name, psr):

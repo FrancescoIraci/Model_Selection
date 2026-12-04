@@ -12,7 +12,7 @@ DM scaled as (1400 MHz / nu)^2, white noise as efac^2 sigma^2 + 10^(2 log10_tneq
 (i.e. tnequad=True in makenoise_measurement).
 
 Usage:
-    python make_fake_psr.py OUTDIR [--dm-log10-A -13.5] [--seed 1]
+    python scripts/simulations/make_fake_psr.py OUTDIR [--dm-log10-A -13.9] [--seed 1]
 """
 
 import argparse

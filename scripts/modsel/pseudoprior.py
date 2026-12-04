@@ -1,6 +1,6 @@
 """
-Build the pseudo-prior .npz for modsel_single_psr.py from a parameter-estimation run
-of spna/spna_sampling.py (normally on the largest model).
+Build the pseudo-prior .npz for scripts/modsel/sampling.py from a parameter-estimation run
+of scripts/spna/sampling.py (normally on the largest model).
 
 Steps:
     1. read the T=1 chains of the run (unit cube of the run's priors)
@@ -10,52 +10,40 @@ Steps:
     4. fit a Gaussian in probit space, z = ndtri(u), and save it
 
 Usage:
-    python modsel/make_pseudoprior.py SPNA_OUTDIR OUT.npz [--target-json MODEL.json]
+    python scripts/modsel/pseudoprior.py SPNA_OUTDIR OUT.npz [--target-json MODEL.json]
         [--burn 0.25] [--eps-mix 0.15] [--cov-scale 1.0]
 """
 
 import argparse
-import glob
 import json
 import os
-import re
 import sys
 
 import numpy as np
 from scipy.special import ndtri
 
 # Shared helpers (model_builder) live in <repo>/utils
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'utils'))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'utils'))
 import model_builder as mb
-
-from jexplore.backends import DefaultBackend
+from chains import cold_mask, load_run
 
 
 def load_cold_chains(outdir, burn):
     """T=1 samples of a jexplore run, shape (nsamples_total, ndim), in the run's unit cube."""
-    files = sorted(glob.glob(os.path.join(outdir, 'epochs_*.h5')),
-                   key=lambda f: int(re.search(r'epochs_(\d+)\.h5', f).group(1)))
-    if not files:
-        raise FileNotFoundError(f'no epochs_*.h5 files in {outdir}')
-    ps = []
-    for f in files:
-        ep = DefaultBackend.read_epoch(f, iepoch=-1)    # one epoch per file
-        ps.append(np.asarray(ep['samples']['p']))       # (nchain, ndim, nsamples)
-    p = np.concatenate(ps, axis=-1)
-    temps = np.asarray(ep['sampling']['temps'])
-
-    # Chain i runs at temps[i % ntemps]: the T=1 chains are 0, ntemps, 2*ntemps, ...
-    cold = np.arange(p.shape[0]) % len(temps) == 0
+    samples, temps, nfiles = load_run(outdir)
+    p = samples['p']
+    cold = cold_mask(p.shape[0], temps)
     nburn = int(burn * p.shape[-1])
     p = p[cold][:, :, nburn:]                           # (nwalker, ndim, nkept)
-    print(f'{len(files)} epochs, {cold.sum()} T=1 chains, {p.shape[-1]} samples kept per chain')
+    print(f'{nfiles} epochs, {cold.sum()} T=1 chains, {p.shape[-1]} samples kept per chain')
     return p.transpose(0, 2, 1).reshape(-1, p.shape[1])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('spna_outdir', help='output directory of spna_sampling.py')
+    parser.add_argument('spna_outdir', help='output directory of scripts/spna/sampling.py')
     parser.add_argument('out', help='output .npz')
     parser.add_argument('--target-json', default=None,
                         help='noise-model JSON whose priors define the model-selection unit cube '

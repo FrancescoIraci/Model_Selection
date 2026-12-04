@@ -1,5 +1,5 @@
 """
-Diagnostic plots of a modsel_single_psr.py run (T=1 chains only).
+Diagnostic plots of a scripts/modsel/sampling.py run (T=1 chains only).
 
     OUTDIR/plots/overview.png      (a) model index of a few walkers
                                    (b) running Bayes factor
@@ -18,7 +18,7 @@ With --truths (e.g. the _injection.json of a simulated pulsar), the injected val
 are marked on the parameter plots.
 
 Usage:
-    python modsel/modsel_plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR] [--truths FILE.json]
+    python scripts/modsel/plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR] [--truths FILE.json]
         [--format png|pdf]
 """
 
@@ -32,10 +32,12 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # pseudoprior.py
 # Shared helpers live in <repo>/utils
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'utils'))
-from trace_plots import load_jexplore_run, plot_traces
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'utils'))
+from chains import cold_mask, load_run, load_truths
+from trace_plots import plot_traces
 
 # One colour per model, fixed order (M0, M1, ...).
 MODEL_COLOURS = ['#f47230', '#257de0', '#2a9d8f', '#9b5de5', '#c0392b']
@@ -52,24 +54,6 @@ plt.rcParams.update({'font.size': 9.5, 'axes.edgecolor': '#888888', 'axes.labelc
 def short(name, psr):
     """Parameter name without the pulsar prefix."""
     return name[len(psr) + 1:] if name.startswith(psr + '_') else name
-
-
-def load_truths(path):
-    """Flat {parameter name: value} from a JSON file, nested dicts included."""
-    if path is None:
-        return {}
-    with open(path) as f:
-        data = json.load(f)
-    flat = {}
-
-    def walk(d):
-        for key, val in d.items():
-            if isinstance(val, dict):
-                walk(val)
-            elif isinstance(val, (int, float)) and not isinstance(val, bool):
-                flat[key] = float(val)
-    walk(data)
-    return flat
 
 
 def plot_overview(k, nmod, labels, path):
@@ -248,7 +232,7 @@ def main():
     parser.add_argument('--burn', type=float, default=0.25,
                         help='fraction of samples discarded as burn-in (default 0.25)')
     parser.add_argument('--pe', default=None,
-                        help='spna_sampling.py output directory of the largest model, '
+                        help='scripts/spna/sampling.py output directory of the largest model, '
                              'to compare its posteriors with the model selection')
     parser.add_argument('--truths', default=None,
                         help='JSON with injected values by full parameter name '
@@ -270,10 +254,10 @@ def main():
     plotdir = os.path.join(args.outdir, 'plots')
     os.makedirs(plotdir, exist_ok=True)
 
-    samples, temps, nfiles = load_jexplore_run(args.outdir)
+    samples, temps, nfiles = load_run(args.outdir)
     k, p = samples['k'], samples['p']
     # Chain i runs at temps[i % ntemps]: the T=1 chains are 0, ntemps, 2*ntemps, ...
-    cold = np.arange(k.shape[0]) % len(temps) == 0
+    cold = cold_mask(k.shape[0], temps)
     burn = int(args.burn * k.shape[-1])
     k_full, p_full = k[cold], p[cold]                       # burn-in included
     k_cold = k_full[:, burn:]                               # (nwalker, ns)
@@ -299,7 +283,7 @@ def main():
         on_mask[m, on] = True
     loglik = None
     if 'll' in samples:
-        ll_full = samples['ll'][cold][:, 0, :]               # log L of the current model
+        ll_full = samples['ll'][cold]               # log L of the current model
         loglik = {f'walkers in M{m} {labels[m]}': (np.where(k_full == m, ll_full, np.nan),
                                                    MODEL_COLOURS[m]) for m in range(nmod)}
     plot_traces(x_full, all_params, os.path.join(plotdir, f'traces.{ext}'), burn,
@@ -308,7 +292,7 @@ def main():
     print('written', os.path.join(plotdir, f'traces.{ext}'))
 
     if args.pe:
-        from make_pseudoprior import load_cold_chains
+        from pseudoprior import load_cold_chains
         with open(os.path.join(args.pe, 'prior_dict.json')) as f:
             pe_priors = json.load(f)
         pe_names = [n for n, s in pe_priors.items() if s['dist'] != 'constant']

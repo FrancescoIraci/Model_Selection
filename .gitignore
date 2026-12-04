@@ -4,9 +4,13 @@
 
 !.gitignore
 !README.md
+!scripts/*/*.py
 !utils/*.py
-!spna/*.py
-!modsel/*.py
-!simulations/*.py
 !noise_models/*.json
 !slurm/*.sh
+
+# Never look inside these (data, outputs, third-party clones with their own .git)
+data/
+runs/
+reports/
+external/

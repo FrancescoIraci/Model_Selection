@@ -19,7 +19,8 @@ import jax.numpy as jnp
 
 import sys
 # Shared helpers (model_builder, my_rwalk) live in <repo>/utils
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'utils'))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'utils'))
 
 import model_builder as mb
 from model_builder import ds   # discovery_new if on PYTHONPATH, stock discovery otherwise

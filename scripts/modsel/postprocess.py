@@ -1,37 +1,24 @@
 """
-Post-processing of a modsel_single_psr.py run: model probabilities and Bayes factors
+Post-processing of a scripts/modsel/sampling.py run: model probabilities and Bayes factors
 from the T=1 chains, bootstrap uncertainty, mixing diagnostic, per-model posteriors.
 
 Usage:
-    python modsel_postprocess.py OUTDIR [--burn 0.25] [--nboot 1000]
+    python scripts/modsel/postprocess.py OUTDIR [--burn 0.25] [--nboot 1000]
 
 Writes OUTDIR/posteriors_M<k>.npz with the physical samples of each model.
 """
 
 import argparse
-import glob
 import json
 import os
-import re
+import sys
 
 import numpy as np
 
-from jexplore.backends import DefaultBackend
-
-
-def load_chains(outdir):
-    """Concatenate all epochs. Returns k (nchain, nsamples) and p (nchain, dim, nsamples)."""
-    files = sorted(glob.glob(os.path.join(outdir, 'epochs_*.h5')),
-                   key=lambda f: int(re.search(r'epochs_(\d+)\.h5', f).group(1)))
-    if not files:
-        raise FileNotFoundError(f'no epochs_*.h5 files in {outdir}')
-    ks, ps = [], []
-    for f in files:
-        ep = DefaultBackend.read_epoch(f, iepoch=-1)       # one epoch per file
-        ks.append(np.asarray(ep['samples']['k'])[:, 0, :])
-        ps.append(np.asarray(ep['samples']['p']))
-    temps = np.asarray(ep['sampling']['temps'])
-    return np.concatenate(ks, axis=-1), np.concatenate(ps, axis=-1), temps, len(files)
+# Shared helpers live in <repo>/utils
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'utils'))
+from chains import cold_mask, load_run
 
 
 def main():
@@ -50,11 +37,12 @@ def main():
     lo, hi = np.array(info['prior_lo']), np.array(info['prior_hi'])
     nmod = len(models)
 
-    k, p, temps, nfiles = load_chains(args.outdir)
+    samples, temps, nfiles = load_run(args.outdir)
+    k, p = samples['k'], samples['p']
     print(f"{info['pulsar']}: {nfiles} epochs, {k.shape[0]} chains, {k.shape[-1]} samples each")
 
     # Chain i runs at temps[i % ntemps]: the T=1 chains are 0, ntemps, 2*ntemps, ...
-    cold = np.arange(k.shape[0]) % len(temps) == 0
+    cold = cold_mask(k.shape[0], temps)
     burn = int(args.burn * k.shape[-1])
     k_cold = k[cold, burn:]                     # (nwalker, nkept)
     p_cold = p[cold][:, :, burn:]               # (nwalker, dim, nkept)

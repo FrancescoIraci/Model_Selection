@@ -3,7 +3,7 @@ Product-space (Carlin & Chib) model selection for single-pulsar noise models,
 sampled with jexplore. Adapted from the CRN vs CRN+CGW model-selection script.
 
 Each model is a JSON noise-model file in the model_builder format (see noise_models/),
-the same files used for parameter estimation with spna/spna_sampling.py. Likelihoods
+the same files used for parameter estimation with scripts/spna/sampling.py. Likelihoods
 and priors are built by utils/model_builder.py, so names and priors match the
 parameter-estimation runs by construction.
 
@@ -23,7 +23,7 @@ of the largest model:
     eps_mix : weight of the uniform plateau
 
 Usage:
-    python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR \\
+    python scripts/modsel/sampling.py PSR.feather PSEUDO.npz OUTDIR \\
         --models noise_models/wn_rn.json noise_models/wn_rn_dm.json \\
         [--nwalker 64] [--ntemps 5] [--temp_max 10] [--niters 200] [--nepoch 20]
 """
@@ -41,7 +41,8 @@ from jax.scipy.special import ndtr, ndtri
 from jax.scipy.stats import multivariate_normal, norm
 
 # Shared helpers (model_builder) live in <repo>/utils
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'utils'))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'utils'))
 import model_builder as mb
 from model_builder import ds   # discovery_new if on PYTHONPATH, stock discovery otherwise
 

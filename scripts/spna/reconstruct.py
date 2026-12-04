@@ -1,5 +1,5 @@
 """
-Time-domain reconstruction of the GP noises of a spna_sampling.py run.
+Time-domain reconstruction of the GP noises of a scripts/spna/sampling.py run.
 
 For a random subset of posterior samples (T=1 chains, after burn-in), the Fourier
 coefficients of every GP are drawn from their conditional posterior given the noise
@@ -17,7 +17,7 @@ annual terms), so before comparing, a quadratic in time is removed from each GP 
 series, reconstructed and injected alike; for achromatic GPs also an annual sinusoid.
 
 Usage:
-    python spna/spna_reconstruct.py SPNA_OUTDIR --feather PSR.feather
+    python scripts/spna/reconstruct.py SPNA_OUTDIR --feather PSR.feather
         [--injected PSR_injected_signals.npz] [--ndraws 200] [--burn 0.25] [--format png|pdf]
 """
 
@@ -36,10 +36,11 @@ import jax
 jax.config.update('jax_enable_x64', True)
 
 # Shared helpers live in <repo>/utils
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'utils'))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'utils'))
 import model_builder as mb
 from model_builder import ds, ds_sig
-from trace_plots import load_jexplore_run
+from chains import cold_mask, load_run
 
 RECON = '#257de0'
 INJ = '#191919'
@@ -68,7 +69,7 @@ def remove_trend(t, y, annual):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('outdir', help='output directory of spna_sampling.py')
+    parser.add_argument('outdir', help='output directory of scripts/spna/sampling.py')
     parser.add_argument('--feather', required=True, help='feather file used for the run')
     parser.add_argument('--injected', default=None,
                         help='_injected_signals.npz of make_fake_psr.py (simulations only)')
@@ -97,9 +98,9 @@ def main():
     sample = jax.jit(L.sample_conditional)
 
     # Posterior samples
-    samples, temps, _ = load_jexplore_run(args.outdir)
+    samples, temps, _ = load_run(args.outdir)
     p = samples['p']
-    cold = np.arange(p.shape[0]) % len(temps) == 0
+    cold = cold_mask(p.shape[0], temps)
     burn = int(args.burn * p.shape[-1])
     x = lo + p[cold][:, :, burn:].transpose(0, 2, 1).reshape(-1, len(names)) * (hi - lo)
     rng = np.random.default_rng(args.seed)
