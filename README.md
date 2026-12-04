@@ -78,8 +78,10 @@ sbatch -p gpu_v100 --gpus 1 slurm/job.sh scripts/spna/sampling.py --feathers_pat
 sbatch slurm/job.sh scripts/spna/sampling.py --feathers_path ...                        # CPU
 ```
 Resources in the script header are defaults (`--mem`, `-t`, `-c` override them). The container
-runs with `--cleanenv`. Optional variables: `SIF` (container image), `BIND` (folders visible in
-the container), `JAX_CUDA_DIR` (CUDA plugin for containers with CPU-only jaxlib).
+runs with `--cleanenv`. By default it is
+`external/epta-dr3-singularity/src/discovery_dr3_upstream_gpu.sif` (GPU-capable EPTA DR3 image).
+Optional variables: `SIF` (another container image), `BIND` (folders visible in the container),
+`JAX_CUDA_DIR` (CUDA plugin for containers with CPU-only jaxlib).
 
 Short scripts (pseudo-prior, post-processing, plots) can run directly:
 ```

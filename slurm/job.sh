@@ -8,7 +8,8 @@
 # Resources below are defaults: override them on the command line (e.g. --mem 64G -t 2-00:00:00).
 #
 # Optional environment variables (export them before sbatch):
-#   SIF          container image             (default: GPU-capable EPTA DR3 image below)
+#   SIF          container image (default, relative to the repository root:
+#                external/epta-dr3-singularity/src/discovery_dr3_upstream_gpu.sif)
 #   BIND         folders visible in container (default: /sps/lisaf/firaci)
 #   JAX_CUDA_DIR folder with jax-cuda12-plugin installed with pip --target, only for
 #                containers whose jaxlib is CPU-only (see README)
@@ -27,7 +28,7 @@
 
 set -eo pipefail
 
-SIF=${SIF:-/sps/lisaf/firaci/Model_Selection/epta-dr3-singularity/src/discovery_dr3_upstream_gpu.sif}
+SIF=${SIF:-external/epta-dr3-singularity/src/discovery_dr3_upstream_gpu.sif}
 BIND=${BIND:-/sps/lisaf/firaci}
 PYTHON=/opt/venv/bin/python
 
@@ -37,6 +38,12 @@ if [ $# -eq 0 ]; then
 fi
 
 cd "${SLURM_SUBMIT_DIR:-.}"
+
+if [ ! -f "${SIF}" ]; then
+    echo "error: container not found: ${SIF} (submit from the repository root, or set SIF)"
+    exit 1
+fi
+SIF=$(realpath "${SIF}")
 
 echo "========================================="
 echo "job      : ${SLURM_JOB_ID:-local}  on $(hostname)"
