@@ -47,8 +47,16 @@ def short(name, psr):
     return name[len(psr) + 1:] if psr and name.startswith(psr + '_') else name
 
 
+def _band(ax, t, q16, q50, q84, burn, colour):
+    """Median line and 16-84% band, grey before `burn`."""
+    pre, post = t <= burn, t >= burn
+    for sel, c in ((pre, BURN), (post, colour)):
+        ax.fill_between(t[sel], q16[sel], q84[sel], color=c, alpha=0.35, lw=0)
+        ax.plot(t[sel], q50[sel], color=c, lw=1.2)
+
+
 def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title='',
-                block_bf=None):
+                block_bf=None, loglik=None):
     """Ensemble trace plot.
 
     x        : (nwalker, nsamples, npar) physical values of the T=1 walkers, burn-in included
@@ -56,6 +64,8 @@ def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title=''
     active   : optional bool array like x; only active entries enter the median/band
                (model selection: walkers that have the parameter switched on)
     block_bf : optional dict {label: (centres, values, lo, hi)} drawn on a top panel
+    loglik   : optional dict {label: (ll, colour)}, ll of shape (nwalker, nsamples) with NaN
+               where a walker does not count for that label; drawn on its own panel
     """
     truths = truths or {}
     nw, ns, npar = x.shape
@@ -66,7 +76,8 @@ def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title=''
     t = np.arange(ns)
     pre, post = t <= burn, t >= burn
 
-    nrow = npar + (1 if block_bf else 0)
+    ntop = (1 if block_bf else 0) + (1 if loglik else 0)
+    nrow = npar + ntop
     fig, axes = plt.subplots(nrow, 1, figsize=(11, 1.55 * nrow + 0.8), sharex=True,
                              squeeze=False)
     axes = axes[:, 0]
@@ -82,11 +93,27 @@ def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title=''
         a.set(yscale='log', ylabel='BF per epoch')
         a.legend(fontsize=8, loc='upper right')
 
+    if loglik:
+        a = axes[1 if block_bf else 0]
+        for label, (ll, colour) in loglik.items():
+            with np.errstate(all='ignore'):
+                l16, l50, l84 = np.nanpercentile(ll, [16, 50, 84], axis=0)
+            _band(a, t, l16, l50, l84, burn, colour)
+            a.plot([], [], color=colour, lw=1.2, label=label)
+        # zoom on the post-burn-in range: the first samples can be far below
+        with np.errstate(all='ignore'):
+            lo_, hi_ = np.nanpercentile(np.concatenate(
+                [ll[:, burn:].ravel() for ll, _ in loglik.values()]), [0.5, 99.5])
+        if np.isfinite(lo_) and np.isfinite(hi_) and hi_ > lo_:
+            pad = 0.15 * (hi_ - lo_)
+            a.set_ylim(lo_ - pad, hi_ + pad)
+        a.set_ylabel('log L', rotation=0, ha='right', va='center', fontsize=8.5)
+        if len(loglik) > 1:
+            a.legend(fontsize=8, loc='lower right')
+
     for i in range(npar):
-        a = axes[i + (1 if block_bf else 0)]
-        for sel, colour in ((pre, BURN), (post, TRACE)):
-            a.fill_between(t[sel], q16[sel, i], q84[sel, i], color=colour, alpha=0.35, lw=0)
-            a.plot(t[sel], q50[sel, i], color=colour, lw=1.2)
+        a = axes[i + ntop]
+        _band(a, t, q16[:, i], q50[:, i], q84[:, i], burn, TRACE)
         if names[i] in truths:
             a.axhline(truths[names[i]], color=TRUTH, lw=1, ls='--')
         a.set_ylabel(short(names[i], psr), rotation=0, ha='right', va='center', fontsize=8.5)

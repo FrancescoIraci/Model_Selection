@@ -2,10 +2,10 @@
 Convergence plot of a spna_sampling.py run (T=1 chains): for every parameter, the
 median and 16-84% band over walkers at each sample, burn-in included (grey).
 
-    SPNA_OUTDIR/plots/traces.png
+    SPNA_OUTDIR/plots/traces.png   (log-likelihood on top)
 
 Usage:
-    python spna/spna_plots.py SPNA_OUTDIR [--burn 0.25] [--truths FILE.json]
+    python spna/spna_plots.py SPNA_OUTDIR [--burn 0.25] [--truths FILE.json] [--format png|pdf]
 """
 
 import argparse
@@ -47,6 +47,8 @@ def main():
     parser.add_argument('--truths', default=None,
                         help='JSON with injected values by full parameter name '
                              '(e.g. the _injection.json of make_fake_psr.py)')
+    parser.add_argument('--format', default='png', choices=['png', 'pdf'],
+                        help='image format (default png)')
     args = parser.parse_args()
 
     # Sampled parameters: non-constant entries of prior_dict.json, in chain-column order.
@@ -69,8 +71,11 @@ def main():
 
     plotdir = os.path.join(args.outdir, 'plots')
     os.makedirs(plotdir, exist_ok=True)
-    path = os.path.join(plotdir, 'traces.png')
-    plot_traces(x, names, path, burn, truths=load_truths(args.truths), psr=psr,
+    path = os.path.join(plotdir, f'traces.{args.format}')
+    loglik = None
+    if 'll' in samples:
+        loglik = {'log L': (samples['ll'][cold][:, 0, :], '#257de0')}
+    plot_traces(x, names, path, burn, truths=load_truths(args.truths), psr=psr, loglik=loglik,
                 title=f'{psr} parameter estimation ({os.path.basename(os.path.normpath(args.outdir))}): '
                       f'{cold.sum()} walkers at T=1')
     print('written', path)

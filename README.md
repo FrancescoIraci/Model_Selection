@@ -36,7 +36,7 @@ A parameter shared by several models must have the same prior in all their JSON 
 Parameter estimation:
 ```
 python spna/spna_sampling.py --feathers_path DIR --pulsar PSR.feather --noise_model MODEL.json --outdir OUTDIR
-python spna/spna_plots.py OUTDIR [--burn 0.25] [--truths INJECTION.json]
+python spna/spna_plots.py OUTDIR [--burn 0.25] [--truths INJECTION.json] [--format png|pdf]
 ```
 
 Model selection: pseudo-prior from a spna run of the largest model, run, post-processing:
@@ -46,7 +46,7 @@ python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR \
     --models noise_models/wn_rn.json noise_models/wn_rn_dm.json \
     [--nwalker 64] [--ntemps 5] [--temp_max 10] [--niters 200] [--nepoch 20]
 python modsel/modsel_postprocess.py OUTDIR [--burn 0.25]
-python modsel/modsel_plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR] [--truths INJECTION.json]
+python modsel/modsel_plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR] [--truths INJECTION.json] [--format png|pdf]
 ```
 
 Simulated test pulsar (needs fakepta):

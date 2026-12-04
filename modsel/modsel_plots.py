@@ -9,15 +9,17 @@ Diagnostic plots of a modsel_single_psr.py run (T=1 chains only).
                                    by the model the walker was in
     OUTDIR/plots/modsel_vs_pe.png  (with --pe) marginal posteriors of the largest model:
                                    model selection vs the parameter-estimation run
-    OUTDIR/plots/traces.png        convergence: Bayes factor of each epoch, and for every
-                                   parameter the median and 16-84% band over the walkers
-                                   that have it switched on, burn-in included (grey)
+    OUTDIR/plots/traces.png        convergence: Bayes factor of each epoch, log-likelihood
+                                   of the walkers in each model, and for every parameter the
+                                   median and 16-84% band over the walkers that have it
+                                   switched on, burn-in included (grey)
 
 With --truths (e.g. the _injection.json of a simulated pulsar), the injected values
 are marked on the parameter plots.
 
 Usage:
     python modsel/modsel_plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR] [--truths FILE.json]
+        [--format png|pdf]
 """
 
 import argparse
@@ -261,7 +263,10 @@ def main():
     parser.add_argument('--truths', default=None,
                         help='JSON with injected values by full parameter name '
                              '(e.g. the _injection.json of make_fake_psr.py)')
+    parser.add_argument('--format', default='png', choices=['png', 'pdf'],
+                        help='image format (default png)')
     args = parser.parse_args()
+    ext = args.format
 
     with open(os.path.join(args.outdir, 'run_info.json')) as f:
         info = json.load(f)
@@ -286,28 +291,34 @@ def main():
     x_all = lo + p_cold.transpose(0, 2, 1).reshape(-1, p_cold.shape[1]) * (hi - lo)
     k_all = k_cold.reshape(-1)
 
-    plot_overview(k_cold, nmod, labels, os.path.join(plotdir, 'overview.png'))
-    print('written', os.path.join(plotdir, 'overview.png'))
+    plot_overview(k_cold, nmod, labels, os.path.join(plotdir, f'overview.{ext}'))
+    print('written', os.path.join(plotdir, f'overview.{ext}'))
 
     # Parameters switched off in at least one model.
     off_any = sorted({int(i) for o in off_idx for i in o})
     if off_any:
         sel = np.array(off_any[:6])
         plot_corner(x_all[:, sel], k_all, [all_params[i] for i in sel], psr, nmod, labels,
-                    truths, os.path.join(plotdir, 'corner.png'))
-        print('written', os.path.join(plotdir, 'corner.png'))
+                    truths, os.path.join(plotdir, f'corner.{ext}'))
+        print('written', os.path.join(plotdir, f'corner.{ext}'))
 
     # Convergence: BF per epoch and ensemble traces of the active parameters.
     x_full = lo + p_full.transpose(0, 2, 1) * (hi - lo)     # (nwalker, nsamples, dim)
     on_mask = np.zeros((nmod, len(all_params)), dtype=bool)
     for m, on in enumerate(on_idx):
         on_mask[m, on] = True
-    plot_traces(x_full, all_params, os.path.join(plotdir, 'traces.png'), burn,
-                active=on_mask[k_full], truths=truths, psr=psr,
-                title=f'{psr} model selection\nTop: Bayes factor of each epoch. Below: parameters '
-                      f'of the walkers that have them switched on',
+    loglik = None
+    if 'll' in samples:
+        ll_full = samples['ll'][cold][:, 0, :]               # log L of the current model
+        loglik = {f'walkers in M{m} {labels[m]}': (np.where(k_full == m, ll_full, np.nan),
+                                                   MODEL_COLOURS[m]) for m in range(nmod)}
+    plot_traces(x_full, all_params, os.path.join(plotdir, f'traces.{ext}'), burn,
+                active=on_mask[k_full], truths=truths, psr=psr, loglik=loglik,
+                title=f'{psr} model selection\nTop: Bayes factor of each epoch, log-likelihood '
+                      f'of the walkers in each model. Below: parameters of the walkers that have '
+                      f'them switched on',
                 block_bf=bf_per_epoch(k_full, nmod, nfiles))
-    print('written', os.path.join(plotdir, 'traces.png'))
+    print('written', os.path.join(plotdir, f'traces.{ext}'))
 
     if args.pe:
         from make_pseudoprior import load_cold_chains
@@ -324,8 +335,8 @@ def main():
         x_ms = x_all[k_all == big][:, [all_params.index(n) for n in common]]
         x_pe = x_pe[:, [pe_names.index(n) for n in common]]
         plot_vs_pe(x_ms, x_pe, common, psr, f'M{big} {labels[big]}', truths,
-                   os.path.join(plotdir, 'modsel_vs_pe.png'))
-        print('written', os.path.join(plotdir, 'modsel_vs_pe.png'))
+                   os.path.join(plotdir, f'modsel_vs_pe.{ext}'))
+        print('written', os.path.join(plotdir, f'modsel_vs_pe.{ext}'))
 
 
 if __name__ == '__main__':
