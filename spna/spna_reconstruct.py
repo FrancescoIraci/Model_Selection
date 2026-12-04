@@ -174,24 +174,19 @@ def main():
         y = remove_trend(t_unique, series[g['name']][:, first], annual=not g['chromatic'])
         q16, q50, q84 = np.percentile(y, [16, 50, 84], axis=0) * 1e6
         a.fill_between(t_yr, q16, q84, color=RECON, alpha=0.35, lw=0)
-        a.plot(t_yr, q50, color=RECON, lw=1.4, label='reconstruction: median, 16-84%')
+        a.plot(t_yr, q50, color=RECON, lw=1.4, label='reconstructed')
         key_inj = f'{g["name"]}_fref'
         if inj is not None and key_inj in inj.files:
             yi = remove_trend(t_unique, inj[key_inj][first], annual=not g['chromatic'])
             a.plot(t_yr, yi * 1e6, color=INJ, lw=1.2, ls='--', label='injected')
-        where = f' at {g["fref"]:g} MHz' if g['chromatic'] else ''
-        removed = 'quadratic' if g['chromatic'] else 'quadratic and annual terms'
-        a.set(ylabel='µs', title=f'{g["name"]}: delay{where} ({removed} removed)')
+        where = f' ({g["fref"]:g} MHz)' if g['chromatic'] else ''
+        a.set(ylabel='µs', title=f'{g["name"]}{where}')
         a.legend(fontsize=8, loc='upper right')
 
-    plot_res(ax[-1], post, 'Residuals minus mean GP reconstruction and timing-model fit '
-                           '(should look white)')
+    plot_res(ax[-1], post, 'Post-fit residuals')
     ax[-1].set_xlabel('time since first TOA [yr]')
 
-    fig.suptitle(f'{psr.name}: time-domain reconstruction from {len(draws)} posterior samples '
-                 f'({os.path.basename(os.path.normpath(args.outdir))})',
-                 x=0.01, ha='left', fontsize=10.5, color=INK)
-    fig.tight_layout(rect=(0, 0, 1, 0.98))
+    fig.tight_layout()
     plotdir = os.path.join(args.outdir, 'plots')
     os.makedirs(plotdir, exist_ok=True)
     path = os.path.join(plotdir, f'reconstruction.{args.format}')

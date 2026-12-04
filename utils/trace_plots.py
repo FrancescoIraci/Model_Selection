@@ -90,7 +90,8 @@ def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title=''
             a.errorbar(c[ok], v[ok], yerr=[v[ok] - lo[ok], hi[ok] - v[ok]], fmt='o', ms=4,
                        color=colour, lw=1, label=label)
         a.axvspan(0, burn, color='#ededed', lw=0)
-        a.set(yscale='log', ylabel='BF per epoch')
+        a.set(yscale='log')
+        a.set_ylabel('BF per epoch', rotation=0, ha='right', va='center', fontsize=8.5)
         a.legend(fontsize=8, loc='upper right')
 
     if loglik:
@@ -118,7 +119,7 @@ def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title=''
             a.axhline(truths[names[i]], color=TRUTH, lw=1, ls='--')
         a.set_ylabel(short(names[i], psr), rotation=0, ha='right', va='center', fontsize=8.5)
 
-    axes[-1].set_xlabel('sample (grey: burn-in, discarded)')
+    axes[-1].set_xlabel('sample')
     for a in axes:
         a.spines['top'].set_visible(False)
         a.spines['right'].set_visible(False)
@@ -129,7 +130,8 @@ def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title=''
         legend.append(plt.Line2D([], [], color=TRUTH, lw=1, ls='--', label='injected value'))
     fig.legend(handles=legend, loc='upper right', ncol=len(legend), fontsize=8.5,
                frameon=False, bbox_to_anchor=(0.99, 0.995))
-    fig.suptitle(title, x=0.01, ha='left', fontsize=10, color=INK)
+    if title:
+        fig.suptitle(title, x=0.01, ha='left', fontsize=10, color=INK)
     fig.tight_layout(rect=(0, 0, 1, 1 - 0.6 / (1.55 * nrow + 0.8)))
     fig.savefig(path, dpi=130)
     plt.close(fig)

@@ -75,9 +75,7 @@ def main():
     loglik = None
     if 'll' in samples:
         loglik = {'log L': (samples['ll'][cold][:, 0, :], '#257de0')}
-    plot_traces(x, names, path, burn, truths=load_truths(args.truths), psr=psr, loglik=loglik,
-                title=f'{psr} parameter estimation ({os.path.basename(os.path.normpath(args.outdir))}): '
-                      f'{cold.sum()} walkers at T=1')
+    plot_traces(x, names, path, burn, truths=load_truths(args.truths), psr=psr, loglik=loglik)
     print('written', path)
 
 

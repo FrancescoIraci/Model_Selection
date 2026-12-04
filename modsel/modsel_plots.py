@@ -92,7 +92,7 @@ def plot_overview(k, nmod, labels, path):
     a.set_yticks([i * (nmod + 1) + m for i in range(nshow) for m in range(nmod)])
     a.set_yticklabels([f'walker {i}  M{m}' for i in range(nshow) for m in range(nmod)],
                       fontsize=7.5)
-    a.set(title=f'(a) Model of {nshow} walkers, first {nseg} samples', xlabel='sample')
+    a.set(title='Model index of four walkers', xlabel='sample')
 
     # (b) running Bayes factor, pooled over walkers
     b = ax[0, 1]
@@ -102,8 +102,8 @@ def plot_overview(k, nmod, labels, path):
         bf = np.where(n_0 > 0, n_m / np.maximum(n_0, 1), np.nan)
         b.plot(np.arange(1, ns + 1), bf, color=MODEL_COLOURS[m], lw=1.8, label=f'BF(M{m}/M0)')
         b.axhline(bf[-1], color=MODEL_COLOURS[m], lw=0.9, ls='--')
-    b.set(title='(b) Bayes factor using samples 1..n of every walker',
-          xlabel='n (samples per walker)', ylabel='Bayes factor', yscale='log')
+    b.set(title='Running Bayes factor', xlabel='samples per walker', ylabel='Bayes factor',
+          yscale='log')
     b.legend()
 
     # (c) per-walker fraction of samples in each model; dashed: all walkers pooled
@@ -114,17 +114,15 @@ def plot_overview(k, nmod, labels, path):
         c.hist(frac, bins, histtype='step', lw=2, color=MODEL_COLOURS[m],
                label=f'M{m} {labels[m]}')
         c.axvline((k == m).mean(), color=MODEL_COLOURS[m], lw=1, ls='--')
-    c.set(title='(c) Fraction of its samples each walker spends in each model',
-          xlabel='fraction of samples (dashed: all walkers together = P(M | d))',
-          ylabel='number of walkers', xlim=(0, 1))
+    c.set(title='Fraction of samples in each model, per walker', xlabel='fraction of samples',
+          ylabel='walkers', xlim=(0, 1))
     c.legend(fontsize=8.5)
 
     # (d) number of model switches of each walker
     d = ax[1, 1]
     sw = (k[:, 1:] != k[:, :-1]).sum(axis=1)
     d.hist(sw, 30, color=NEUTRAL, edgecolor='white', linewidth=0.5)
-    d.set(title=f'(d) Model switches of each walker over {ns} samples (mean {sw.mean():.0f})',
-          xlabel='number of switches', ylabel='number of walkers')
+    d.set(title='Model switches per walker', xlabel='switches', ylabel='walkers')
 
     fig.tight_layout()
     fig.savefig(path, dpi=150)
@@ -182,10 +180,7 @@ def plot_corner(x, k, names, psr, nmod, labels, truths, path, nmax=20000, seed=0
         ax[0, npar - 1].legend(handles=handles, loc='upper right', fontsize=9)
     else:
         ax[0, 0].legend(handles=handles, fontsize=8)
-    fig.suptitle('Parameters switched off in some model.\nWhere a model does not use them, '
-                 'their values are draws from the pseudo-prior', x=0.02, ha='left',
-                 fontsize=10, color=INK)
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
@@ -201,22 +196,17 @@ def plot_vs_pe(x_ms, x_pe, names, psr, big_label, truths, path):
         lo, hi = np.percentile(np.concatenate([x_ms[:, i], x_pe[:, i]]), [0.5, 99.5])
         bins = np.linspace(lo, hi, 50)
         a.hist(x_pe[:, i], bins, density=True, histtype='stepfilled', color=PE_COLOUR,
-               alpha=0.7, label='parameter estimation (spna)')
+               alpha=0.7, label='parameter estimation')
         a.hist(x_ms[:, i], bins, density=True, histtype='step', lw=1.8, color=MODEL_COLOURS[1],
-               label=f'model selection, samples in {big_label}')
+               label=f'model selection ({big_label})')
         if n in truths:
             a.axvline(truths[n], color=TRUTH, lw=1.2, ls='--', label='injected value')
         a.set(title=short(n, psr), yticks=[])
     for a in ax.flat[npar:]:
         a.axis('off')
-    fig.suptitle(f'{big_label}: posteriors from the model-selection run (samples with the walker '
-                 f'in {big_label}) vs the parameter-estimation run of the same model.\n'
-                 'They sample the same posterior, so they should agree.',
-                 x=0.02, ha='left', fontsize=10, color=INK)
     handles, leg_labels = ax.flat[0].get_legend_handles_labels()
-    fig.legend(handles, leg_labels, loc='upper left', bbox_to_anchor=(0.02, 0.9),
-               ncol=len(handles), fontsize=8.5)
-    fig.tight_layout(rect=(0, 0, 1, 0.84))
+    fig.legend(handles, leg_labels, loc='upper center', ncol=len(handles), fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
@@ -314,9 +304,6 @@ def main():
                                                    MODEL_COLOURS[m]) for m in range(nmod)}
     plot_traces(x_full, all_params, os.path.join(plotdir, f'traces.{ext}'), burn,
                 active=on_mask[k_full], truths=truths, psr=psr, loglik=loglik,
-                title=f'{psr} model selection\nTop: Bayes factor of each epoch, log-likelihood '
-                      f'of the walkers in each model. Below: parameters of the walkers that have '
-                      f'them switched on',
                 block_bf=bf_per_epoch(k_full, nmod, nfiles))
     print('written', os.path.join(plotdir, f'traces.{ext}'))
 
