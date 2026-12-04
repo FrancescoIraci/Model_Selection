@@ -16,6 +16,7 @@ modsel/       model selection
               make_pseudoprior.py  : pseudo-prior .npz from a spna run
               modsel_single_psr.py : model-selection run
               modsel_postprocess.py: model probabilities, Bayes factors, per-model posteriors
+              modsel_plots.py      : diagnostic plots (model jumps, running BF, corner, vs spna)
 simulations/  test data
               make_fake_psr.py : fakepta pulsar (WN + RN, with and without DM) as discovery feathers
 noise_models/ JSON noise-model definitions, shared by spna and modsel
@@ -42,6 +43,7 @@ python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR \
     --models noise_models/wn_rn.json noise_models/wn_rn_dm.json \
     [--nwalker 64] [--ntemps 5] [--temp_max 10] [--niters 200] [--nepoch 20]
 python modsel/modsel_postprocess.py OUTDIR [--burn 0.25]
+python modsel/modsel_plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR]
 ```
 
 Simulated test pulsar (needs fakepta):
