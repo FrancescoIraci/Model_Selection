@@ -43,7 +43,7 @@ python modsel/modsel_single_psr.py PSR.feather PSEUDO.npz OUTDIR \
     --models noise_models/wn_rn.json noise_models/wn_rn_dm.json \
     [--nwalker 64] [--ntemps 5] [--temp_max 10] [--niters 200] [--nepoch 20]
 python modsel/modsel_postprocess.py OUTDIR [--burn 0.25]
-python modsel/modsel_plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR]
+python modsel/modsel_plots.py OUTDIR [--burn 0.25] [--pe SPNA_OUTDIR] [--truths INJECTION.json]
 ```
 
 Simulated test pulsar (needs fakepta):
