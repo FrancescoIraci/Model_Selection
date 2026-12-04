@@ -5,6 +5,7 @@ versions sharing the same TOAs, white-noise and red-noise realisations:
     <outdir>/<name>_wn_rn_dm.feather   : WN + RN + DM
     <outdir>/<name>_wn_rn.feather      : WN + RN only
     <outdir>/<name>_injection.json     : injected parameter values
+    <outdir>/<name>_injected_signals.npz : time-domain realisations of the injected noises
 
 Conventions match discovery: power-law PSD with the enterprise normalisation,
 DM scaled as (1400 MHz / nu)^2, white noise as efac^2 sigma^2 + 10^(2 log10_tnequad)
@@ -154,9 +155,22 @@ def main():
     with open(f'{base}_injection.json', 'w') as f:
         json.dump(injection, f, indent=2)
 
+    # Time-domain realisations of the injected noises, keyed by the discovery GP name:
+    #   <gp>_toa  : delay at each TOA, at its observing frequency [s]
+    #   <gp>_fref : same delay referred to FREF = 1400 MHz, i.e. the achromatic time series [s]
+    FREF = 1400.0
+    signals = {'toas': psr.toas, 'freqs': psr.freqs, 'fref': FREF}
+    for fake_name, gp_name, idx in (('red_noise', 'rednoise', 0.0), ('dm_gp', 'dmgp', 2.0)):
+        delay = psr.reconstruct_signal([fake_name], freqf=FREF)
+        signals[f'{gp_name}_toa'] = delay
+        signals[f'{gp_name}_fref'] = delay * (psr.freqs / FREF) ** idx
+    signals['note'] = 'dmgp only in the _wn_rn_dm version; rednoise in both'
+    np.savez(f'{base}_injected_signals.npz', **signals)
+
     print(f'{psr.name}: {len(psr.toas)} TOAs over {psr.Tspan / YR:.1f} yr, '
           f'backends {sorted(set(map(str, psr.backend_flags)))}')
-    print(f'written: {base}_wn_rn_dm.feather, {base}_wn_rn.feather, {base}_injection.json')
+    print(f'written: {base}_wn_rn_dm.feather, {base}_wn_rn.feather, {base}_injection.json, '
+          f'{base}_injected_signals.npz')
 
 
 if __name__ == '__main__':

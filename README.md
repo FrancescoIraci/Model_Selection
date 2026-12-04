@@ -14,13 +14,15 @@ utils/        shared helpers
 spna/         parameter estimation
               spna_sampling.py
               spna_plots.py    : convergence traces of a spna run
+              spna_reconstruct.py: time-domain reconstruction of the GP noises
 modsel/       model selection
               make_pseudoprior.py  : pseudo-prior .npz from a spna run
               modsel_single_psr.py : model-selection run
               modsel_postprocess.py: model probabilities, Bayes factors, per-model posteriors
               modsel_plots.py      : diagnostic plots (model jumps, BF convergence, traces, corner, vs spna)
 simulations/  test data
-              make_fake_psr.py : fakepta pulsar (WN + RN, with and without DM) as discovery feathers
+              make_fake_psr.py : fakepta pulsar (WN + RN, with and without DM) as discovery feathers,
+                                 plus the injected values and time-domain realisations
 noise_models/ JSON noise-model definitions, shared by spna and modsel
 slurm/        job.sh: run any script of the repository inside the container as a SLURM job
 ```
@@ -37,6 +39,7 @@ Parameter estimation:
 ```
 python spna/spna_sampling.py --feathers_path DIR --pulsar PSR.feather --noise_model MODEL.json --outdir OUTDIR
 python spna/spna_plots.py OUTDIR [--burn 0.25] [--truths INJECTION.json] [--format png|pdf]
+python spna/spna_reconstruct.py OUTDIR --feather PSR.feather [--injected PSR_injected_signals.npz]
 ```
 
 Model selection: pseudo-prior from a spna run of the largest model, run, post-processing:
