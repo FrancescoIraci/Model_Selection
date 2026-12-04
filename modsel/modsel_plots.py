@@ -9,6 +9,9 @@ Diagnostic plots of a modsel_single_psr.py run (T=1 chains only).
                                    by the model the walker was in
     OUTDIR/plots/modsel_vs_pe.png  (with --pe) marginal posteriors of the largest model:
                                    model selection vs the parameter-estimation run
+    OUTDIR/plots/traces.png        convergence: Bayes factor of each epoch, and for every
+                                   parameter the median and 16-84% band over the walkers
+                                   that have it switched on, burn-in included (grey)
 
 With --truths (e.g. the _injection.json of a simulated pulsar), the injected values
 are marked on the parameter plots.
@@ -28,7 +31,9 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from modsel_postprocess import load_chains
+# Shared helpers live in <repo>/utils
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'utils'))
+from trace_plots import load_jexplore_run, plot_traces
 
 # One colour per model, fixed order (M0, M1, ...).
 MODEL_COLOURS = ['#f47230', '#257de0', '#2a9d8f', '#9b5de5', '#c0392b']
@@ -214,6 +219,36 @@ def plot_vs_pe(x_ms, x_pe, names, psr, big_label, truths, path):
     plt.close(fig)
 
 
+def bf_per_epoch(k, nmod, nfiles, nboot=200, seed=0):
+    """Bayes factors Mm/M0 computed separately in each epoch, with a bootstrap over walkers.
+
+    k: (nwalker, nsamples) model index of the T=1 chains, burn-in included.
+    Returns {label: (centres, values, lo16, hi84)}.
+    """
+    rng = np.random.default_rng(seed)
+    nw, ns = k.shape
+    edges = np.linspace(0, ns, nfiles + 1).astype(int)
+    out = {}
+    for m in range(1, nmod):
+        c, v, lo, hi = [], [], [], []
+        for a, b in zip(edges[:-1], edges[1:]):
+            blk = k[:, a:b]
+            with np.errstate(divide='ignore', invalid='ignore'):
+                val = (blk == m).mean() / (blk == 0).mean()
+                boot = []
+                for _ in range(nboot):
+                    w = rng.integers(0, nw, nw)
+                    boot.append((blk[w] == m).mean() / (blk[w] == 0).mean())
+            boot = np.asarray(boot)
+            boot = boot[np.isfinite(boot)]
+            c.append(0.5 * (a + b))
+            v.append(val if np.isfinite(val) else np.nan)
+            lo.append(np.percentile(boot, 16) if boot.size else np.nan)
+            hi.append(np.percentile(boot, 84) if boot.size else np.nan)
+        out[f'BF(M{m}/M0)'] = tuple(np.asarray(z) for z in (c, v, lo, hi))
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -240,11 +275,14 @@ def main():
     plotdir = os.path.join(args.outdir, 'plots')
     os.makedirs(plotdir, exist_ok=True)
 
-    k, p, temps, _ = load_chains(args.outdir)
+    samples, temps, nfiles = load_jexplore_run(args.outdir)
+    k, p = samples['k'], samples['p']
+    # Chain i runs at temps[i % ntemps]: the T=1 chains are 0, ntemps, 2*ntemps, ...
     cold = np.arange(k.shape[0]) % len(temps) == 0
     burn = int(args.burn * k.shape[-1])
-    k_cold = k[cold, burn:]                                 # (nwalker, ns)
-    p_cold = p[cold][:, :, burn:]                           # (nwalker, dim, ns)
+    k_full, p_full = k[cold], p[cold]                       # burn-in included
+    k_cold = k_full[:, burn:]                               # (nwalker, ns)
+    p_cold = p_full[:, :, burn:]                            # (nwalker, dim, ns)
     x_all = lo + p_cold.transpose(0, 2, 1).reshape(-1, p_cold.shape[1]) * (hi - lo)
     k_all = k_cold.reshape(-1)
 
@@ -258,6 +296,18 @@ def main():
         plot_corner(x_all[:, sel], k_all, [all_params[i] for i in sel], psr, nmod, labels,
                     truths, os.path.join(plotdir, 'corner.png'))
         print('written', os.path.join(plotdir, 'corner.png'))
+
+    # Convergence: BF per epoch and ensemble traces of the active parameters.
+    x_full = lo + p_full.transpose(0, 2, 1) * (hi - lo)     # (nwalker, nsamples, dim)
+    on_mask = np.zeros((nmod, len(all_params)), dtype=bool)
+    for m, on in enumerate(on_idx):
+        on_mask[m, on] = True
+    plot_traces(x_full, all_params, os.path.join(plotdir, 'traces.png'), burn,
+                active=on_mask[k_full], truths=truths, psr=psr,
+                title=f'{psr} model selection\nTop: Bayes factor of each epoch. Below: parameters '
+                      f'of the walkers that have them switched on',
+                block_bf=bf_per_epoch(k_full, nmod, nfiles))
+    print('written', os.path.join(plotdir, 'traces.png'))
 
     if args.pe:
         from make_pseudoprior import load_cold_chains

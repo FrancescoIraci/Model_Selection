@@ -10,13 +10,15 @@ likelihoods and the jexplore sampler: parameter estimation, and product-space
 utils/        shared helpers
               model_builder.py : discovery likelihood and priors from a JSON noise model
               my_rwalk.py      : multivariate random-walk step for jexplore
+              trace_plots.py   : reading jexplore output, ensemble trace plots
 spna/         parameter estimation
               spna_sampling.py
+              spna_plots.py    : convergence traces of a spna run
 modsel/       model selection
               make_pseudoprior.py  : pseudo-prior .npz from a spna run
               modsel_single_psr.py : model-selection run
               modsel_postprocess.py: model probabilities, Bayes factors, per-model posteriors
-              modsel_plots.py      : diagnostic plots (model jumps, running BF, corner, vs spna)
+              modsel_plots.py      : diagnostic plots (model jumps, BF convergence, traces, corner, vs spna)
 simulations/  test data
               make_fake_psr.py : fakepta pulsar (WN + RN, with and without DM) as discovery feathers
 noise_models/ JSON noise-model definitions, shared by spna and modsel
@@ -34,6 +36,7 @@ A parameter shared by several models must have the same prior in all their JSON 
 Parameter estimation:
 ```
 python spna/spna_sampling.py --feathers_path DIR --pulsar PSR.feather --noise_model MODEL.json --outdir OUTDIR
+python spna/spna_plots.py OUTDIR [--burn 0.25] [--truths INJECTION.json]
 ```
 
 Model selection: pseudo-prior from a spna run of the largest model, run, post-processing:
