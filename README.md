@@ -19,7 +19,9 @@ scripts/                  everything you launch
     plots.py              model jumps, Bayes-factor convergence, traces, corner, comparison with spna
   simulations/
     make_fake_psr.py      fakepta pulsar (WN + RN, with and without DM) as discovery feathers,
-                          with the injected values and time-domain realisations
+                          with the injected values and time-domain realisations; or many
+                          datasets with values drawn from the priors (calibration test)
+    pp_test.py            P-P test of parameter estimation over many simulated datasets
 utils/                    shared code, imported by the scripts
   model_builder.py        discovery likelihood and priors from a JSON noise model
   my_rwalk.py             multivariate random-walk step for jexplore
@@ -69,6 +71,21 @@ Simulated test pulsar (needs fakepta):
 python scripts/simulations/make_fake_psr.py data/fake_data [--dm-log10-A -13.9] [--seed 1]
 ```
 
+## Calibration (P-P) test
+
+Datasets whose injected values are drawn from the same priors used in the analysis
+(`noise_models/pp_wn_rn_dm.json`, amplitudes restricted to visible signals). If the parameter
+estimation is correct, the percentile of each injected value in its posterior is uniform.
+```
+python scripts/simulations/make_fake_psr.py data/pp --prior-json noise_models/pp_wn_rn_dm.json --nsim 100
+sbatch --array=0-99 -p gpu_v100 --gpus 1 slurm/job.sh scripts/spna/sampling.py \
+    --feathers_path data/pp/seed_@TASK@ --pulsar J0738+2125_wn_rn_dm.feather \
+    --noise_model noise_models/pp_wn_rn_dm.json --outdir runs/pp/seed_@TASK@ --nwalker 64 --ntemps 4
+python scripts/simulations/pp_test.py runs/pp --data data/pp [--format pdf]
+```
+`pp_test.py` writes `runs/pp/pp_test.png` and `pp_test.csv`, and prints the coverage of the
+68% and 90% intervals and a KS test per parameter. Unfinished runs are skipped.
+
 ## Running on the cluster
 
 `slurm/job.sh` runs one script inside the container. Submit from the repository root; GPU or
@@ -77,7 +94,8 @@ CPU is chosen at submission, and JAX uses the GPU only if the container can driv
 sbatch -p gpu_v100 --gpus 1 slurm/job.sh scripts/spna/sampling.py --feathers_path ...   # GPU
 sbatch slurm/job.sh scripts/spna/sampling.py --feathers_path ...                        # CPU
 ```
-Resources in the script header are defaults (`--mem`, `-t`, `-c` override them). The container
+In a job array (`--array=0-99`), every `@TASK@` in the arguments becomes the array index
+as three digits (000-099). Resources in the script header are defaults (`--mem`, `-t`, `-c` override them). The container
 runs with `--cleanenv`. By default it is
 `external/epta-dr3-singularity/src/discovery_dr3_upstream_gpu.sif` (GPU-capable EPTA DR3 image).
 Optional variables: `SIF` (another container image), `BIND` (folders visible in the container),

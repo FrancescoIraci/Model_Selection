@@ -1,0 +1,21 @@
+{
+    "description": "Calibration (P-P) test: WN + RN (30) + DM GP (100), priors used both to draw the injections and in the analysis",
+    "white_noise": {
+        "sample": true,
+        "tnequad": true,
+        "ecorr": false,
+        "noisedict": null
+    },
+    "timing_model": {"svd": true},
+    "gps": {
+        "rednoise": {"basis": "achromatic", "psd": "powerlaw", "components": 30},
+        "dmgp":     {"basis": "dm",         "psd": "powerlaw", "components": 100}
+    },
+    "deterministic": {"solar_wind": false},
+    "priors": {
+        ".*_rednoise_log10_A": [-16.0, -12.5],
+        ".*_rednoise_gamma":   [1.0, 6.0],
+        ".*_dmgp_log10_A":     [-16.0, -12.5],
+        ".*_dmgp_gamma":       [1.0, 6.0]
+    }
+}

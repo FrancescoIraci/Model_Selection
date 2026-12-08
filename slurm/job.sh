@@ -7,6 +7,11 @@
 #   CPU: sbatch slurm/job.sh scripts/spna/sampling.py --feathers_path ...
 # Resources below are defaults: override them on the command line (e.g. --mem 64G -t 2-00:00:00).
 #
+# Job arrays: every @TASK@ in the arguments becomes the array index, zero-padded to three
+# digits (000, 001, ...), e.g.
+#   sbatch --array=0-99 -p gpu_v100 --gpus 1 slurm/job.sh scripts/spna/sampling.py \
+#       --feathers_path data/pp/seed_@TASK@ ... --outdir runs/pp/seed_@TASK@
+#
 # Optional environment variables (export them before sbatch):
 #   SIF          container image (default, relative to the repository root:
 #                external/epta-dr3-singularity/src/discovery_dr3_upstream_gpu.sif)
@@ -35,6 +40,14 @@ PYTHON=/opt/venv/bin/python
 if [ $# -eq 0 ]; then
     echo "usage: sbatch [options] slurm/job.sh SCRIPT.py [script arguments]"
     exit 1
+fi
+
+# Job arrays: replace @TASK@ with the zero-padded array index.
+if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
+    TASK=$(printf "%03d" "${SLURM_ARRAY_TASK_ID}")
+    ARGS=()
+    for a in "$@"; do ARGS+=("${a//@TASK@/${TASK}}"); done
+    set -- "${ARGS[@]}"
 fi
 
 cd "${SLURM_SUBMIT_DIR:-.}"

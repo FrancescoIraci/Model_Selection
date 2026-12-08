@@ -13,12 +13,20 @@ DM scaled as (1400 MHz / nu)^2, white noise as efac^2 sigma^2 + 10^(2 log10_tneq
 
 Usage:
     python scripts/simulations/make_fake_psr.py OUTDIR [--dm-log10-A -13.9] [--seed 1]
+
+Calibration datasets (e.g. for a P-P test): with --prior-json, every injected parameter
+is drawn from the priors of that noise model (the same priors the analysis uses), and
+--nsim datasets are written to OUTDIR/seed_000, OUTDIR/seed_001, ...
+
+    python scripts/simulations/make_fake_psr.py OUTDIR --prior-json noise_models/pp_wn_rn_dm.json \\
+        --nsim 100 [--first-seed 0]
 """
 
 import argparse
 import copy
 import json
 import os
+import sys
 
 import numpy as np
 import pyarrow
@@ -100,16 +108,10 @@ def to_discovery_feather(psr, filename, noisedict):
     pyarrow.feather.write_feather(table, filename)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('outdir')
-    parser.add_argument('--dm-log10-A', type=float, default=-13.9,
-                        help='injected DM amplitude (default -13.9)')
-    parser.add_argument('--seed', type=int, default=1)
-    args = parser.parse_args()
-    os.makedirs(args.outdir, exist_ok=True)
-    rng = np.random.default_rng(args.seed)
+def simulate(outdir, seed, white_noise, rn, dm, extra=None):
+    """Simulate one pulsar and write its two feathers, injection file and realisations."""
+    os.makedirs(outdir, exist_ok=True)
+    rng = np.random.default_rng(seed)
 
     # Epochs: regular cadence with random gaps.
     cadence = CADENCE_DAYS * 86400.0
@@ -118,40 +120,40 @@ def main():
 
     # Sky position (arbitrary) and pulsar with zero residuals.
     psr = Pulsar(epochs, theta=1.2, phi=2.0, backend_config=BACKEND_CONFIG,
-                 custom_noisedict=WHITE_NOISE,
+                 custom_noisedict=white_noise,
                  custom_model={'RN': N_RN, 'DM': N_DM, 'Sv': None}, rng=rng)
 
     # Inject white noise and red noise (shared by both versions).
     psr.add_white_noise(rng=rng)
-    psr.add_red_noise(spectrum='powerlaw', rng=rng, **RN)
+    psr.add_red_noise(spectrum='powerlaw', rng=rng, **rn)
 
     psr_nodm = copy.deepcopy(psr)
 
     # Inject DM noise in one copy only.
-    dm = {'log10_A': args.dm_log10_A, 'gamma': DM_GAMMA}
     psr.add_dm_noise(spectrum='powerlaw', rng=rng, **dm)
 
-    # Only white-noise values go into the feather noisedict (used by --fix-wn).
+    # Only white-noise values go into the feather noisedict (used to fix the white noise).
     wn_dict = {k: v for k, v in psr.noisedict.items()
                if k.endswith('_efac') or k.endswith('_log10_tnequad')}
 
-    base = os.path.join(args.outdir, psr.name)
+    base = os.path.join(outdir, psr.name)
     to_discovery_feather(psr, f'{base}_wn_rn_dm.feather', wn_dict)
     to_discovery_feather(psr_nodm, f'{base}_wn_rn.feather', wn_dict)
 
     injection = {
         'pulsar': psr.name,
-        'seed': args.seed,
+        'seed': seed,
         'n_toas': int(len(psr.toas)),
         'tspan_yr': float(psr.Tspan / YR),
         'white_noise': wn_dict,
         # names as in discovery (rednoise / dmgp), to compare directly with posteriors
-        f'{psr.name}_rednoise_log10_A': RN['log10_A'],
-        f'{psr.name}_rednoise_gamma': RN['gamma'],
-        f'{psr.name}_dmgp_log10_A': dm['log10_A'],
-        f'{psr.name}_dmgp_gamma': dm['gamma'],
+        f'{psr.name}_rednoise_log10_A': float(rn['log10_A']),
+        f'{psr.name}_rednoise_gamma': float(rn['gamma']),
+        f'{psr.name}_dmgp_log10_A': float(dm['log10_A']),
+        f'{psr.name}_dmgp_gamma': float(dm['gamma']),
         'note': 'dmgp values injected only in the _wn_rn_dm version',
     }
+    injection.update(extra or {})
     with open(f'{base}_injection.json', 'w') as f:
         json.dump(injection, f, indent=2)
 
@@ -166,11 +168,72 @@ def main():
         signals[f'{gp_name}_fref'] = delay * (psr.freqs / FREF) ** idx
     signals['note'] = 'dmgp only in the _wn_rn_dm version; rednoise in both'
     np.savez(f'{base}_injected_signals.npz', **signals)
+    return psr, base
 
-    print(f'{psr.name}: {len(psr.toas)} TOAs over {psr.Tspan / YR:.1f} yr, '
-          f'backends {sorted(set(map(str, psr.backend_flags)))}')
-    print(f'written: {base}_wn_rn_dm.feather, {base}_wn_rn.feather, {base}_injection.json, '
-          f'{base}_injected_signals.npz')
+
+def draw_from_priors(prior_json, seed):
+    """Draw every injected parameter from the priors of a noise-model JSON.
+
+    The priors are resolved by utils/model_builder.py exactly as in the analysis.
+    Returns (white_noise, rn, dm) in the format expected by simulate().
+    """
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    sys.path.insert(0, os.path.join(repo, 'utils'))
+    import model_builder as mb
+
+    with open(prior_json) as f:
+        cfg = json.load(f)
+    # Generic names: the prior patterns match on the suffix, not on the pulsar name.
+    names = [f'PSR_{be}_{par}' for be in BACKEND_CONFIG for par in ('efac', 'log10_tnequad')]
+    names += [f'PSR_{gp}_{par}' for gp in ('rednoise', 'dmgp') for par in ('log10_A', 'gamma')]
+    priors = mb.generate_priors(names, cfg.get('priors'))
+
+    # Separate stream from the noise realisation, so the same seed gives the same noise.
+    rng = np.random.default_rng([seed, 1])
+    val = {}
+    for n in names:
+        spec = priors[n]
+        val[n] = spec['value'] if spec['dist'] == 'constant' else rng.uniform(spec['min'], spec['max'])
+
+    white_noise = {f'{be}_{par}': val[f'PSR_{be}_{par}']
+                   for be in BACKEND_CONFIG for par in ('efac', 'log10_tnequad')}
+    rn = {par: val[f'PSR_rednoise_{par}'] for par in ('log10_A', 'gamma')}
+    dm = {par: val[f'PSR_dmgp_{par}'] for par in ('log10_A', 'gamma')}
+    return white_noise, rn, dm
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('outdir')
+    parser.add_argument('--dm-log10-A', type=float, default=-13.9,
+                        help='injected DM amplitude (default -13.9; ignored with --prior-json)')
+    parser.add_argument('--seed', type=int, default=1, help='seed of a single simulation')
+    parser.add_argument('--prior-json', default=None,
+                        help='noise-model JSON: draw every injected parameter from its priors')
+    parser.add_argument('--nsim', type=int, default=1,
+                        help='with --prior-json: number of datasets (OUTDIR/seed_000, ...)')
+    parser.add_argument('--first-seed', type=int, default=0,
+                        help='with --prior-json: seed of the first dataset (default 0)')
+    args = parser.parse_args()
+
+    if args.prior_json is None:
+        psr, base = simulate(args.outdir, args.seed, WHITE_NOISE, RN,
+                             {'log10_A': args.dm_log10_A, 'gamma': DM_GAMMA})
+        print(f'{psr.name}: {len(psr.toas)} TOAs over {psr.Tspan / YR:.1f} yr, '
+              f'backends {sorted(set(map(str, psr.backend_flags)))}')
+        print(f'written: {base}_wn_rn_dm.feather, {base}_wn_rn.feather, {base}_injection.json, '
+              f'{base}_injected_signals.npz')
+        return
+
+    for i in range(args.nsim):
+        seed = args.first_seed + i
+        wn, rn, dm = draw_from_priors(args.prior_json, seed)
+        outdir = os.path.join(args.outdir, f'seed_{seed:03d}')
+        psr, _ = simulate(outdir, seed, wn, rn, dm,
+                          extra={'prior_json': os.path.abspath(args.prior_json)})
+        print(f'{outdir}: RN ({rn["log10_A"]:.2f}, {rn["gamma"]:.2f})  '
+              f'DM ({dm["log10_A"]:.2f}, {dm["gamma"]:.2f})')
 
 
 if __name__ == '__main__':
