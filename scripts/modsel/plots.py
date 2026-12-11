@@ -81,14 +81,22 @@ def plot_overview(k, nmod, labels, path):
     # (b) running Bayes factor, pooled over walkers
     b = ax[0, 1]
     n_0 = np.cumsum((k == 0).sum(axis=0))
+    drawn = False
     for m in range(1, nmod):
         n_m = np.cumsum((k == m).sum(axis=0))
-        bf = np.where(n_0 > 0, n_m / np.maximum(n_0, 1), np.nan)
+        bf = np.where((n_0 > 0) & (n_m > 0), n_m / np.maximum(n_0, 1), np.nan)
+        if not np.isfinite(bf).any():          # one model never visited: BF undefined
+            continue
         b.plot(np.arange(1, ns + 1), bf, color=MODEL_COLOURS[m], lw=1.8, label=f'BF(M{m}/M0)')
-        b.axhline(bf[-1], color=MODEL_COLOURS[m], lw=0.9, ls='--')
-    b.set(title='Running Bayes factor', xlabel='samples per walker', ylabel='Bayes factor',
-          yscale='log')
-    b.legend()
+        b.axhline(bf[np.isfinite(bf)][-1], color=MODEL_COLOURS[m], lw=0.9, ls='--')
+        drawn = True
+    b.set(title='Running Bayes factor', xlabel='samples per walker', ylabel='Bayes factor')
+    if drawn:
+        b.set(yscale='log')
+        b.legend()
+    else:
+        b.text(0.5, 0.5, 'not defined: a model is never visited', transform=b.transAxes,
+               ha='center', va='center', color=INK2)
 
     # (c) per-walker fraction of samples in each model; dashed: all walkers pooled
     c = ax[1, 0]

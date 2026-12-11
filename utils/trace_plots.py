@@ -63,7 +63,8 @@ def plot_traces(x, names, path, burn, active=None, truths=None, psr='', title=''
             a.errorbar(c[ok], v[ok], yerr=[v[ok] - lo[ok], hi[ok] - v[ok]], fmt='o', ms=4,
                        color=colour, lw=1, label=label)
         a.axvspan(0, burn, color='#ededed', lw=0)
-        a.set(yscale='log')
+        if any(np.isfinite(v).any() for (_, v, _, _) in block_bf.values()):
+            a.set(yscale='log')             # skipped when a model is never visited
         a.set_ylabel('BF per epoch', rotation=0, ha='right', va='center', fontsize=8.5)
         a.legend(fontsize=8, loc='upper right')
 
