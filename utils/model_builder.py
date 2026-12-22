@@ -8,8 +8,11 @@ The JSON schema (see noise_models/*.json for examples):
       "sample":    true,       # sample efac/equad; if false, fix them
       "tnequad":   true,       # TempoNest equad convention
       "ecorr":     false,      # add per-backend ECORR GP
-      "ecorr_selection": "all" # "all" or "lofar" (EPTA: ECORR only on LOFAR/NenuFAR);
-                               # if no backend matches, ECORR is skipped with a warning
+      "ecorr_selection": "all" # "all", "lofar", "epta" (EPTA_ECORR_GROUPS below) or an
+                               # explicit list of backend names; if no backend matches,
+                               # ECORR is skipped with a warning
+      "equad_with_ecorr": false # false: backends with ECORR get no EQUAD (fixed to
+                               # EQUAD_OFF), EFAC + ECORR only; true: keep both
       "noisedict": null        # path to a JSON with fixed WN values
                                # (used only if sample=false; null -> feather noisedict)
   },
@@ -102,12 +105,52 @@ def selection_lofar_backends(psr):
     mask = np.array([bool(LOFAR_BACKEND_RE.match(b)) for b in flags])
     return np.where(mask, flags, '')
 
+# EPTA DR3 convention: systems with several sub-band TOAs per epoch get ECORR
+# (and no EQUAD, which for frequency-scrunched TOAs is equivalent to ECORR)
+EPTA_ECORR_GROUPS = [
+    "LOFAR.150", "DE601.150", "DE602.150", "DE603.150", "DE604.150", "DE605.150",
+    "DE609.150", "NFR.LUPPI.75",
+    "EFF.EDD.1400", "EFF.P200.1380", "EFF.P217.1380",
+    "JBO.ROACH.1520",
+    "NRT.NUPPI.1484", "NRT.NUPPI.1854", "NRT.NUPPI.2154", "NRT.NUPPI.2539",
+]
+
+# log10 EQUAD [s] used to switch EQUAD off on ECORR backends (10^-20 s: negligible)
+EQUAD_OFF = -20.0
+
+
+def selection_from_list(names):
+    """Backend selection keeping only the listed backend flags (others mapped to '')."""
+    keep = set(names)
+    def selection(psr):
+        flags = np.asarray(psr.backend_flags)
+        return np.where(np.isin(flags, list(keep)), flags, '')
+    return selection
+
+
 ECORR_SELECTIONS = {
     'all':   ds_sig.selection_backend_flags,
+    'epta':  selection_from_list(EPTA_ECORR_GROUPS),
     # the patched discovery ships its own lofar_backends (returns {flag: mask});
     # our flag-relabelling version is the fallback for stock discovery
     'lofar': getattr(ds_sig, 'lofar_backends', selection_lofar_backends),
 }
+
+
+def _ecorr_selection(wn):
+    """Selection function for the ECORR backends of a white_noise config block."""
+    sel = wn.get('ecorr_selection', 'all')
+    if isinstance(sel, (list, tuple)):
+        return selection_from_list(sel)
+    return ECORR_SELECTIONS[sel]
+
+
+def _ecorr_backends(psr, selection):
+    """Names of the backends of this pulsar that get ECORR."""
+    flags = selection(psr)
+    if isinstance(flags, dict):
+        return sorted(flags)
+    return sorted(set(np.asarray(flags)) - {''})
 
 
 def _has_ecorr_backends(psr, selection):
@@ -170,7 +213,7 @@ def suggest_eval_batch(psr, cfg, nchains):
     epochs = 0
     wn = cfg.get('white_noise', {})
     if wn.get('ecorr', False) and hasattr(ds_sig, 'make_ecorr_Umat'):
-        selection = ECORR_SELECTIONS[wn.get('ecorr_selection', 'all')]
+        selection = _ecorr_selection(wn)
         if _has_ecorr_backends(psr, selection):
             U = ds_sig.make_ecorr_Umat(psr, selection=selection)[0]
             epochs = 0 if U is None else U.shape[1]
@@ -199,11 +242,19 @@ def build_singlepulsar_likelihood(psr, cfg):
 
     ecorr_on = wn.get('ecorr', False)
     if ecorr_on:
-        selection = ECORR_SELECTIONS[wn.get('ecorr_selection', 'all')]
+        selection = _ecorr_selection(wn)
         if not _has_ecorr_backends(psr, selection):
             warnings.warn(f"{psr.name}: ecorr requested but selection "
                           f"'{wn.get('ecorr_selection', 'all')}' matches no backend — skipping ECORR")
             ecorr_on = False
+
+    # EFAC + ECORR only on the ECORR backends: fix their EQUAD to a negligible
+    # constant. Written into cfg['priors'] (first, so it wins over the patterns),
+    # hence also into the frozen noise_model.json and every prior derived from it.
+    if ecorr_on and not wn.get('equad_with_ecorr', False):
+        eq = 'log10_tnequad' if wn.get('tnequad', True) else 'log10_t2equad'
+        fixed = {f'{psr.name}_{b}_{eq}': EQUAD_OFF for b in _ecorr_backends(psr, selection)}
+        cfg['priors'] = {**fixed, **(cfg.get('priors') or {})}
 
     if ecorr_on and INTEGRATED_ECORR:
         # patched discovery: ECORR lives inside the measurement-noise matrix;

@@ -28,6 +28,8 @@ utils/                    shared code, imported by the scripts
   chains.py               reading jexplore output, T=1 chains, injected values
   trace_plots.py          ensemble trace plots
 noise_models/             JSON noise-model definitions, shared by spna and modsel
+                          (epta_*.json: real data, EFAC + ECORR on the EPTA ECORR groups,
+                          EFAC + EQUAD on the other systems)
 slurm/
   job.sh                  run any script inside the container as a SLURM job (GPU or CPU)
 ```

@@ -1,0 +1,25 @@
+{
+    "description": "EPTA DR3 real data: WN (EFAC + ECORR on EPTA ECORR groups, EFAC + EQUAD elsewhere) + RN",
+    "white_noise": {
+        "sample": true,
+        "tnequad": true,
+        "ecorr": true,
+        "noisedict": null,
+        "ecorr_selection": "epta",
+        "equad_with_ecorr": false
+    },
+    "timing_model": {
+        "svd": true
+    },
+    "gps": {
+        "rednoise": {
+            "basis": "achromatic",
+            "psd": "powerlaw",
+            "components": 30
+        }
+    },
+    "deterministic": {
+        "solar_wind": false
+    },
+    "priors": {}
+}
