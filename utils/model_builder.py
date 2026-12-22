@@ -39,6 +39,7 @@ scalar prior override if you want e.g. alpha = 4).
 
 import re
 import json
+import os
 import inspect
 import warnings
 from functools import partial
@@ -195,6 +196,10 @@ def load_noise_model(path):
 # (base = 95 MB/chain): batch 40 ran with a ~25 GiB compiled peak,
 # 100 chains in a full vmap OOMed. Retune this constant for other GPUs.
 EVAL_BATCH_SAFE_BYTES = 4.5e9
+# Stock discovery on a 16/32 GB V100 (CC-IN2P3): J1909 with ECORR as a GP
+# (base 41 MB/chain) failed to allocate ~9.5 GB with 120 chains in one vmap.
+# Override with the environment variable EVAL_BATCH_SAFE_BYTES.
+EVAL_BATCH_SAFE_BYTES = float(os.environ.get('EVAL_BATCH_SAFE_BYTES', 1.5e9))
 
 
 def suggest_eval_batch(psr, cfg, nchains):
@@ -212,11 +217,16 @@ def suggest_eval_batch(psr, cfg, nchains):
 
     epochs = 0
     wn = cfg.get('white_noise', {})
-    if wn.get('ecorr', False) and hasattr(ds_sig, 'make_ecorr_Umat'):
+    if wn.get('ecorr', False):
         selection = _ecorr_selection(wn)
         if _has_ecorr_backends(psr, selection):
-            U = ds_sig.make_ecorr_Umat(psr, selection=selection)[0]
-            epochs = 0 if U is None else U.shape[1]
+            if INTEGRATED_ECORR and hasattr(ds_sig, 'make_ecorr_Umat'):
+                # patched discovery: ECORR in the noise matrix, extra rows
+                U = ds_sig.make_ecorr_Umat(psr, selection=selection)[0]
+                epochs = 0 if U is None else U.shape[1]
+            else:
+                # stock discovery: ECORR as a GP, one extra basis column per epoch
+                cols += ds_sig.makegp_ecorr(psr, {}, selection=selection).F.shape[1]
 
     base = (len(psr.toas) + epochs) * cols * 8
     nmax = int(EVAL_BATCH_SAFE_BYTES // base)

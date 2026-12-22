@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(REPO, 'utils'))
 import model_builder as mb
 from model_builder import ds   # discovery_new if on PYTHONPATH, stock discovery otherwise
 import my_rwalk
+from batched import batched_vmap
 
 import jexplore.tools.distributions as d
 from jexplore.backends import DefaultBackend
@@ -201,9 +202,12 @@ class GaussianRandomWalkFixed(my_rwalk.MVRandomWalk):
         new_state, acc = self.mh(key, state, prop, self.beta, qxy)
         return new_state, acc.astype(jnp.float64)
 
+# chunked evaluation over chains (GPU memory guard, works with stock jexplore)
+loglike_sampler = batched_vmap(loglike_single, eval_batch)
+
 sampler_state = SamplingMH(
     dim=ndim, nwalker=args.nwalker, temps=temps,
-    loglik=loglike_single,
+    loglik=loglike_sampler,
     logprior=d.Uniform(dim=ndim, minval=0, maxval=1).leval,
 )
 sampler_steps = Steps([

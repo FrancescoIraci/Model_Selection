@@ -26,6 +26,7 @@ utils/                    shared code, imported by the scripts
   model_builder.py        discovery likelihood and priors from a JSON noise model
   my_rwalk.py             multivariate random-walk step for jexplore
   chains.py               reading jexplore output, T=1 chains, injected values
+  batched.py              chunked likelihood evaluation over chains (GPU memory guard)
   trace_plots.py          ensemble trace plots
 noise_models/             JSON noise-model definitions, shared by spna and modsel
                           (epta_*.json: real data, EFAC + ECORR on the EPTA ECORR groups,

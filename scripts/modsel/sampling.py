@@ -44,6 +44,7 @@ from jax.scipy.stats import multivariate_normal, norm
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, 'utils'))
 import model_builder as mb
+from batched import batched_vmap
 from model_builder import ds   # discovery_new if on PYTHONPATH, stock discovery otherwise
 
 from jexplore.backends import DefaultBackend
@@ -127,6 +128,9 @@ def main():
     parser.add_argument('--nepoch', type=int, default=20,
                         help='number of epochs, one output file each (default 20)')
     parser.add_argument('--seed', type=int, default=13, help='sampler seed (default 13)')
+    parser.add_argument('--eval_batch', default='auto',
+                        help='chains per likelihood evaluation chunk (GPU memory guard): '
+                             'auto (default), off, or a number')
     args = parser.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 
@@ -204,7 +208,20 @@ def main():
             return jnp.where(jnp.isfinite(v), v, -1e30)       # guard against NaN/inf
         return loglik
 
-    logliks = [make_loglik(m['L'], m['sampled'], on, m['constants'])
+    # chunked evaluation over chains (GPU memory guard): the smallest safe chunk
+    # among the models, from the pulsar and each model's basis size
+    nchain_total = args.nwalker * args.ntemps
+    if args.eval_batch == 'auto':
+        sizes = [mb.suggest_eval_batch(psr, m['cfg'], nchain_total) for m in models]
+        sizes = [b for b in sizes if b]
+        eval_batch = min(sizes) if sizes else None
+    elif str(args.eval_batch).lower() in ('off', '0'):
+        eval_batch = None
+    else:
+        eval_batch = int(args.eval_batch)
+    print(f"eval batch: {eval_batch if eval_batch else 'off (full vmap)'} [{nchain_total} chains]")
+
+    logliks = [batched_vmap(make_loglik(m['L'], m['sampled'], on, m['constants']), eval_batch)
                for m, on in zip(models, on_idx)]
 
     # True priors in the unit cube: uniform on [0,1]^n, i.e. log prior = 0.
