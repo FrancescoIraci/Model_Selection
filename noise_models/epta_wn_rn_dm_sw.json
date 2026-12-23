@@ -1,5 +1,5 @@
 {
-    "description": "EPTA DR3 real data: WN (EFAC + ECORR on EPTA ECORR groups, EFAC + EQUAD elsewhere) + RN + DM GP + solar wind (n_earth + SW GP down to 1/1.5 yr)",
+    "description": "EPTA DR3 real data: WN (EFAC + ECORR on EPTA ECORR groups, EFAC + EQUAD elsewhere) + RN + DM GP + solar-wind GP (down to 1/1.5 yr). No deterministic n_earth: the mean solar wind is NE_SW in the (marginalised) timing model",
     "white_noise": {
         "sample": true,
         "tnequad": true,
@@ -29,7 +29,7 @@
         }
     },
     "deterministic": {
-        "solar_wind": true
+        "solar_wind": false
     },
     "priors": {}
 }
