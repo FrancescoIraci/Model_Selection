@@ -8,10 +8,19 @@ Steps:
     3. map them to the unit cube of the model-selection priors (by default the
        priors of the run's own noise model, i.e. the identity when the JSONs match)
     4. fit a Gaussian in probit space, z = ndtri(u), and save it
+    5. optionally add parameters that the run does not have (--add), e.g. those of a
+       larger model, as independent blocks: a Gaussian in physical units truncated to the
+       prior (PAR=MEAN,SIGMA), or the prior itself (PAR alone: N(0,1) in probit space is
+       uniform in the unit cube)
 
 Usage:
     python scripts/modsel/pseudoprior.py SPNA_OUTDIR OUT.npz [--target-json MODEL.json]
-        [--burn 0.25] [--eps-mix 0.15] [--cov-scale 1.0]
+        [--burn 0.25] [--eps-mix 0.15] [--cov-scale 1.0] [--add PAR[=MEAN,SIGMA] ...]
+
+Example (pre-run on RN+DM, model selection RN+DM vs RN+DM+SW):
+    python scripts/modsel/pseudoprior.py runs/J1909/pe_epta_wn_rn_dm pseudo_sw.npz \
+        --target-json noise_models/epta_wn_rn_dm_sw.json \
+        --add sw_n_earth=2,2 --add swgp_log10_A --add swgp_gamma
 """
 
 import argparse
@@ -21,6 +30,7 @@ import sys
 
 import numpy as np
 from scipy.special import ndtri
+from scipy.stats import truncnorm
 
 # Shared helpers (model_builder) live in <repo>/utils
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -54,6 +64,10 @@ def main():
                         help='weight of the uniform plateau (default 0.15)')
     parser.add_argument('--cov-scale', type=float, default=1.0,
                         help='multiply the fitted covariance by this factor (default 1, no widening)')
+    parser.add_argument('--add', action='append', default=[], metavar='PAR[=MEAN,SIGMA]',
+                        help='parameter missing from the run (name with or without the pulsar '
+                             'prefix): Gaussian in physical units truncated to its prior, or the '
+                             'prior itself without =MEAN,SIGMA. Repeatable')
     args = parser.parse_args()
 
     # Priors of the parameter-estimation run. Keys follow the likelihood parameter order,
@@ -95,15 +109,43 @@ def main():
     cov = np.cov(z, rowvar=False) * args.cov_scale
     cov += 1e-10 * np.eye(len(names))                   # numerical safety for the Cholesky
 
+    # 5. Parameters not in the run, as independent blocks.
+    psr = names[0].split('_')[0]
+    tcfg_priors = mb.load_noise_model(target_json).get('priors')
+    added = []
+    for item in args.add:
+        par, _, spec = item.partition('=')
+        name = par if par.startswith(psr + '_') else f'{psr}_{par}'
+        if name in names:
+            raise ValueError(f'--add {name}: already in the run')
+        pr = mb.generate_priors([name], tcfg_priors)[name]
+        if spec:
+            mean, sigma = (float(v) for v in spec.split(','))
+            a, b = (pr['min'] - mean) / sigma, (pr['max'] - mean) / sigma
+            xs = truncnorm.rvs(a, b, loc=mean, scale=sigma, size=200000, random_state=1)
+            zs = ndtri(np.clip((xs - pr['min']) / (pr['max'] - pr['min']), 1e-12, 1 - 1e-12))
+            m_i, v_i = zs.mean(), zs.var()
+            desc = f'N({mean:g}, {sigma:g}) truncated to the prior'
+        else:
+            m_i, v_i = 0.0, 1.0                          # uniform in the unit cube = the prior
+            desc = 'the prior'
+        names.append(name)
+        mu = np.append(mu, m_i)
+        cov = np.pad(cov, ((0, 1), (0, 1)))
+        cov[-1, -1] = v_i
+        added.append((name, desc, pr))
+
     np.savez(args.out, names=np.array(names), mu=mu, cov=cov, eps_mix=args.eps_mix,
              source=os.path.abspath(args.spna_outdir), target_json=os.path.abspath(target_json),
              nsamples=u.shape[0])
 
     print(f'\n{u.shape[0]} samples -> {args.out}')
     print(f'{"parameter":45s} {"median":>9s} {"16%":>9s} {"84%":>9s}   prior')
-    for i, n in enumerate(names):
+    for i, n in enumerate(names[:x.shape[1]]):
         q16, q50, q84 = np.percentile(x[:, i], [16, 50, 84])
         print(f'{n:45s} {q50:9.3f} {q16:9.3f} {q84:9.3f}   [{lo_ms[i]:g}, {hi_ms[i]:g}]')
+    for name, desc, pr in added:
+        print(f'{name:45s} added: {desc}   [{pr["min"]:g}, {pr["max"]:g}]')
 
 
 if __name__ == '__main__':
