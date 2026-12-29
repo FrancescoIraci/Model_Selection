@@ -1,0 +1,42 @@
+{
+    "description": "EPTA DR3 real data: WN (EFAC + ECORR on EPTA ECORR groups, EFAC + EQUAD elsewhere) + RN + DM GP + scattering variations (chromatic GP, alpha = 4) + solar-wind GP (down to 1/1.5 yr; mean solar wind is NE_SW in the timing model)",
+    "white_noise": {
+        "sample": true,
+        "tnequad": true,
+        "ecorr": true,
+        "noisedict": null,
+        "ecorr_selection": "epta",
+        "equad_with_ecorr": false
+    },
+    "timing_model": {
+        "svd": true
+    },
+    "gps": {
+        "rednoise": {
+            "basis": "achromatic",
+            "psd": "powerlaw",
+            "components": 30
+        },
+        "dmgp": {
+            "basis": "dm",
+            "psd": "powerlaw",
+            "components": 100
+        },
+        "svgp": {
+            "basis": "chromatic",
+            "alpha": 4,
+            "psd": "powerlaw",
+            "components": 100,
+            "fref": 1400.0
+        },
+        "swgp": {
+            "basis": "solar",
+            "psd": "powerlaw",
+            "min_period_yr": 1.5
+        }
+    },
+    "deterministic": {
+        "solar_wind": false
+    },
+    "priors": {}
+}
